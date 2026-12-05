@@ -1,0 +1,202 @@
+import { Button, Card, Chip, ScrollShadow } from "@heroui/react";
+import React, { useEffect } from "react";
+
+import * as types from "bindings/github.com/liteldev/LeviLauncher/internal/types/models";
+import { FaPuzzlePiece, FaArrowRight } from "react-icons/fa";
+import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
+import { motion, AnimatePresence } from "framer-motion";
+import { LAYOUT } from "@/constants/layout";
+import { ROUTES } from "@/constants/routes";
+import { cn } from "@/utils/cn";
+import { useModIntelligence } from "@/utils/ModIntelligenceContext";
+import { resolveModFolder } from "@/utils/modIntelligenceResolver";
+import { fetchPackageModsSource } from "@/utils/content";
+
+// catalogKey matches a package id of the mod catalogue whatever its form:
+// "github.com/<owner>/<repo>", "<owner>/<repo>", with or without a variant.
+const catalogKey = (identifier: string) =>
+  String(identifier || "")
+    .trim()
+    .split("#")[0]
+    .replace(/^github\.com\//i, "")
+    .toLowerCase();
+
+// useCatalogLogos maps the mods of the catalogue (catalogKey) to their logos;
+// the catalogue is the one the mods page reads, cached.
+const useCatalogLogos = () => {
+  const [logos, setLogos] = React.useState<Map<string, string>>(new Map());
+  useEffect(() => {
+    let cancelled = false;
+    fetchPackageModsSource()
+      .then(({ packages }) => {
+        if (cancelled) return;
+        const map = new Map<string, string>();
+        for (const pkg of packages) {
+          if (!pkg.avatarUrl) continue;
+          map.set(catalogKey(pkg.identifier), pkg.avatarUrl);
+          const name = String(pkg.name || "").trim().toLowerCase();
+          if (name && !map.has(`name:${name}`)) map.set(`name:${name}`, pkg.avatarUrl);
+        }
+        setLogos(map);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return logos;
+};
+
+// ModLogo is a mod's logo, or the puzzle piece when it has none (or it does
+// not load); the size of the icons of the cards next to it.
+const ModLogo: React.FC<{ src: string }> = ({ src }) => {
+  const [failed, setFailed] = React.useState(false);
+  useEffect(() => setFailed(false), [src]);
+  return src && !failed ? (
+    <img
+      src={src}
+      alt=""
+      className="w-7 h-7 shrink-0 rounded-lg object-cover bg-surface-secondary"
+      onError={() => setFailed(true)}
+    />
+  ) : (
+    <div className="w-7 h-7 shrink-0 rounded-lg bg-surface-secondary dark:bg-surface/20 text-indigo-500 flex items-center justify-center">
+      <FaPuzzlePiece size={14} />
+    </div>
+  );
+};
+
+export const ModCard = (args: {
+  localVersionMap: Map<string, any>;
+  currentVersion: string;
+}) => {
+  const { t } = useTranslation();
+  const { ensureInstanceHydrated, getInstanceSnapshot, snapshotRevision } =
+    useModIntelligence();
+  const currentVersionName = String(args.currentVersion || "").trim();
+  const snapshot = React.useMemo(
+    () => (currentVersionName ? getInstanceSnapshot(currentVersionName) : null),
+    [currentVersionName, getInstanceSnapshot, snapshotRevision],
+  );
+  const modsInfo = React.useMemo<Array<types.ModInfo>>(() => {
+    if (!snapshot) return [];
+    const enabledMap =
+      snapshot.enabledByFolder instanceof Map
+        ? snapshot.enabledByFolder
+        : new Map<string, boolean>();
+    return (snapshot.modsInfo || []).filter((mod) =>
+      Boolean(enabledMap.get(resolveModFolder(mod))),
+    );
+  }, [snapshot]);
+  const navigate = useNavigate();
+  const logos = useCatalogLogos();
+  // logoOf is the catalogue logo of a mod: of the package it belongs to,
+  // else of the catalogue mod with its name; "" for none.
+  const logoOf = (mod: types.ModInfo) => {
+    const state = snapshot?.modPackageStateByFolder?.get(resolveModFolder(mod));
+    const byPackage = state?.identifier ? logos.get(catalogKey(state.identifier)) : "";
+    return (
+      byPackage ||
+      logos.get(`name:${String(mod.name || "").trim().toLowerCase()}`) ||
+      ""
+    );
+  };
+
+  useEffect(() => {
+    if (!currentVersionName) return;
+    void ensureInstanceHydrated(currentVersionName, {
+      background: true,
+      reason: "launcher-modded-card",
+    });
+  }, [args.localVersionMap, currentVersionName, ensureInstanceHydrated]);
+
+  return (
+    <Card
+      className={cn(
+        "flex-1 min-h-0 flex flex-col transition-all group",
+        LAYOUT.GLASS_CARD.BASE,
+        "rounded-3xl",
+      )}
+    >
+      <Card.Header className={LAYOUT.HOME_CARD_HEADER}>
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="shrink-0 p-1.5 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+            <FaPuzzlePiece size={16} />
+          </div>
+          <h3
+            className="truncate whitespace-nowrap text-base font-bold text-foreground dark:text-zinc-100"
+            title={t("moddedcard.title")}
+          >
+            {t("moddedcard.title")}
+          </h3>
+          {modsInfo.length > 0 && (
+            <Chip size="sm" variant="soft" color={"accent"} className={"h-6"}>
+              <Chip.Label>{modsInfo.length}</Chip.Label>
+            </Chip>
+          )}
+        </div>
+        <Button
+          size="sm"
+          aria-label={t("moddedcard.manage")}
+          onPress={() => navigate(ROUTES.mods)}
+          isDisabled={!args.currentVersion}
+          variant={"ghost"}
+          className={
+            "shrink-0 -mr-2.5 text-xs text-foreground dark:text-zinc-300 data-[hovered]:text-foreground dark:data-[hovered]:text-zinc-200"
+          }
+        >
+          {/* Narrow columns (side by side under 1024px) keep only the arrow. */}
+          <span className="home-row:max-lg:hidden">{t("moddedcard.manage")}</span>
+          {<FaArrowRight size={10} />}
+        </Button>
+      </Card.Header>
+      <Card.Content className="p-0 flex-1 min-h-0 overflow-hidden relative">
+        <ScrollShadow className={LAYOUT.HOME_CARD_LIST}>
+          {modsInfo.length > 0 ? (
+            <div className="flex flex-col gap-2">
+              <AnimatePresence>
+                {modsInfo.map((mod, idx) => (
+                  <motion.div
+                    key={`${mod.name}-${idx}`}
+                    initial={{ opacity: 0, x: -10 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ delay: idx * 0.05 }}
+                    className="flex min-h-11 items-center justify-between px-2 rounded-xl hover:bg-surface-tertiary/50 transition-colors"
+                  >
+                    <div className="flex min-w-0 w-full items-center gap-3">
+                      <ModLogo src={logoOf(mod)} />
+                      <div className="flex min-w-0 flex-col">
+                        <span
+                          className="text-sm font-semibold truncate text-foreground dark:text-zinc-200"
+                          title={mod.name}
+                        >
+                          {mod.name}
+                        </span>
+                        <span className="text-xs text-muted dark:text-zinc-400 truncate">
+                          {[
+                            mod.version ? `v${mod.version.replace(/^v/i, "")}` : "",
+                            mod.author
+                              ? t("moddedcard.by_author", { author: mod.author })
+                              : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                      </div>
+                    </div>
+                  </motion.div>
+                ))}
+              </AnimatePresence>
+            </div>
+          ) : (
+            <div className="flex-1 flex flex-col items-center justify-center text-foreground dark:text-zinc-300 gap-2">
+              <FaPuzzlePiece size={32} className="opacity-20" />
+              <span className="text-sm">{t("moddedcard.content.none")}</span>
+            </div>
+          )}
+        </ScrollShadow>
+      </Card.Content>
+    </Card>
+  );
+};
