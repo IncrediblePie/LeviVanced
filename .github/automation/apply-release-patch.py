@@ -82,6 +82,12 @@ def apply(root, overlay, prerelease):
                  '#define AppVersion GetVersionNumbersString(AppBinaryPath)',
                  '#ifndef AppVersion\n  #define AppVersion GetVersionNumbersString(AppBinaryPath)\n#endif')
     replace_once(root, "build/windows/inno/project.iss",
+                 'VersionInfoVersion={#AppVersion}',
+                 'VersionInfoVersion={#GetVersionNumbersString(AppBinaryPath)}\nVersionInfoTextVersion={#AppVersion}')
+    replace_once(root, "build/windows/inno/project.iss",
+                 'VersionInfoProductVersion={#AppVersion}',
+                 'VersionInfoProductVersion={#GetVersionNumbersString(AppBinaryPath)}\nVersionInfoProductTextVersion={#AppVersion}')
+    replace_once(root, "build/windows/inno/project.iss",
                  '#define AppUrl "https://github.com/LiteLDev/LeviLauncher"',
                  '#define AppUrl "https://github.com/IncrediblePie/LeviVanced"')
     replace_once(root, "internal/update/update.go",

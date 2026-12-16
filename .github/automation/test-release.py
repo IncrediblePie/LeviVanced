@@ -2,6 +2,7 @@
 
 import importlib.util
 import io
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -59,6 +60,17 @@ class ReleaseTests(unittest.TestCase):
             path.write_text("upstream changed", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "layout changed"):
                 patch.replace_once(root, "sample.go", "original", "patched")
+
+    def test_prerelease_windows_resources_keep_numeric_and_display_versions(self):
+        for version, numeric in (("1.2.0-beta.7", "1.2.0.7"), ("1.2.0", "1.2.0.0")):
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as scratch:
+                root = Path(scratch)
+                (root / "build/windows").mkdir(parents=True)
+                patch.write_windows_resources(root, version)
+                info = json.loads((root / "build/windows/info.json").read_text(encoding="utf-8"))
+                self.assertEqual(info["fixed"]["file_version"], numeric)
+                self.assertEqual(info["info"]["0409"]["ProductVersion"], version)
+                self.assertIn(f'version="{numeric}"', (root / "build/windows/wails.exe.manifest").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
