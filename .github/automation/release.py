@@ -77,18 +77,12 @@ def publish(folder, macos):
     upstream, fork, tag = (os.environ[name] for name in ("UPSTREAM_REPOSITORY", "GITHUB_REPOSITORY", "RELEASE_TAG"))
     source = api(f"repos/{upstream}/releases/tags/{tag}")
     prerelease = source["prerelease"]
+    kind = "Preview" if prerelease else "Latest stable"
     notes = (
-        f"> Automated **LeviVanced {'beta' if prerelease else 'stable'} build** of [{upstream} {tag}]({source['html_url']}).\n"
-        "> Valid Microsoft-returned Trial/Full package keys are accepted. Windows Preview uses the pinned legacy extractor. "
-        "macOS uses the native installer and Wine; the legacy Windows Preview DLL is not used on macOS. "
-        "This does not grant game ownership or remove game-runtime access restrictions.\n"
+        f"> Automated **{kind} LeviVanced build** of [{upstream} {tag}]({source['html_url']})\n"
+        "> Release MSIXVC installs accept valid Microsoft-returned Trial or Full keys.\n"
+        "> This does not grant Minecraft ownership or patch its runtime to unlock the full game.\n"
     )
-    if macos:
-        notes += (
-            "> macOS: Apple Silicon; managed Wine requires macOS 15+ and Rosetta 2. "
-            "The DMG is ad-hoc signed and not notarized. Hosted macOS tests cover the backend, CLI, GUI startup and DMG installation; "
-            "Microsoft sign-in and Minecraft gameplay are not end-to-end tested.\n"
-        )
     notes += "\n## SHA-256\n\n```text\n" + (folder / "SHA256SUMS.txt").read_text(encoding="utf-8") + "```\n\n---\n\n" + (source["body"] or "")
     body = Path(os.environ["RUNNER_TEMP"]) / "levivanced-release-notes.md"
     body.write_text(notes, encoding="utf-8")
