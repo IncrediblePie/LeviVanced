@@ -8,6 +8,13 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 $RepoRoot = [IO.Path]::GetFullPath($RepoRoot)
+if (Test-Path (Join-Path $RepoRoot 'build/native/macos.py')) {
+    $python = Get-Command python3, python -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $python) { throw 'Python 3 is required for cross-platform release patches.' }
+    & $python.Source (Join-Path $PSScriptRoot 'apply-release-patch.py') --repo $RepoRoot --overlay $OverlayRoot --prerelease $Prerelease.ToString().ToLowerInvariant()
+    if ($LASTEXITCODE) { throw 'Cross-platform release patch failed.' }
+    return
+}
 $utf8 = [Text.UTF8Encoding]::new($false)
 $OverlayRoot = [IO.Path]::GetFullPath($OverlayRoot)
 $legacyDLL = Join-Path $OverlayRoot "internal\legacyextractor\launcher_core.dll"

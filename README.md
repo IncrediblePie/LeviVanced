@@ -1,9 +1,9 @@
 # LeviVanced
 
-LeviVanced is an unofficial custom build of [LeviLauncher](https://github.com/LiteLDev/LeviLauncher) for **Minecraft Bedrock Edition (GDK / UWP)** on Windows.
+LeviVanced is an unofficial custom build of [LeviLauncher](https://github.com/LiteLDev/LeviLauncher) for **Minecraft Bedrock Edition** on Windows (GDK / UWP) and macOS (GDK through Wine).
 
 > [!IMPORTANT]
-> **LeviVanced does not grant Minecraft ownership, fabricate Microsoft entitlements, or patch the game runtime to unlock the full game.** Release installations allow valid Microsoft-returned `Trial` keys instead of requiring `Full`; the game's own trial/access restrictions are not removed. Preview installations restore upstream `v0.3.13`'s legacy extractor rather than using the newer WAM content-license gate. This is an installation compatibility change, not a promise of full-game access.
+> **LeviVanced does not grant Minecraft ownership, fabricate Microsoft entitlements, or patch the game runtime to unlock the full game.** Release installations allow valid Microsoft-returned `Trial` keys instead of requiring `Full`; the game's own trial/access restrictions are not removed. Windows Preview installations restore upstream `v0.3.13`'s legacy extractor rather than using the newer WAM content-license gate. macOS retains the native installer. This is an installation compatibility change, not a promise of full-game access.
 
 > [!WARNING]
 > LeviVanced is an independent community fork. It is **not affiliated with, endorsed by, or supported by LeviLauncher, LeviMC, LiteLDev, Mojang Studios, Microsoft, or Xbox**. Minecraft is a trademark of Microsoft Corporation.
@@ -11,10 +11,11 @@ LeviVanced is an unofficial custom build of [LeviLauncher](https://github.com/Li
 ## What changes
 
 - **Release GDK/MSIXVC:** accepts a valid Microsoft-returned `Trial` or `Full` package key.
-- **Preview GDK/MSIXVC:** restores the exact upstream `v0.3.13` `launcher_core.dll` extraction path, with progress reporting, transactional output, and current loader preparation. The newer WAM ownership check is not used for this path.
+- **Windows Preview GDK/MSIXVC:** restores the exact upstream `v0.3.13` `launcher_core.dll` extraction path, with progress reporting, transactional output, and current loader preparation. The newer WAM ownership check is not used for this path.
+- **macOS GDK/MSIXVC:** retains upstream's native installer and Wine runtime. The legacy Windows Preview DLL is not used on macOS; native package-key and account requirements still apply.
 - Checks for launcher updates from [LeviVanced Releases](https://github.com/IncrediblePie/LeviVanced/releases).
 - Automatically mirrors each upstream release tag, changelog, and Preview/Latest status.
-- Publishes portable and installer builds under the upstream-compatible asset names.
+- Publishes Windows portable/installer builds and an Apple Silicon macOS DMG when the upstream release supports macOS, under upstream-compatible asset names.
 
 ## Validation and limitations
 
@@ -39,12 +40,20 @@ Release executables are automated unsigned community builds. Verify the SHA-256 
 
 ## Requirements
 
+### Windows
+
 - Windows 10/11
 - A legitimate licensed copy of Minecraft or an applicable trial; LeviVanced does not provide ownership or remove game-runtime access restrictions
 - GDK: Microsoft Gaming Services and Microsoft GameInput available on the system
 - UWP: Windows Developer Mode and the UWP framework dependencies required by the package manifest
 
 UWP x64 instances support the console toggle under **Instance settings → Launch options** and compatible `preload-native` DLL mods imported through mod management. Installation deploys the loader; launching a registered instance prepares native loading while preserving Windows app activation and the app channel's shared `LocalState` content. The native loader also requires the desktop Visual C++ runtime, which the launcher checks and offers to install. Vanilla x86/ARM64 packages can still launch, but the bundled native loader currently supports x64 only. Automatic LeviLamina installation remains limited to supported GDK versions.
+
+### macOS (Apple Silicon)
+
+Download `LeviLauncher-macos-arm64-installer.dmg`, open it, and drag **LeviLauncher** to **Applications**. The native launcher requires macOS 14.6 or later. The managed MetalSharp Wine runtime requires **Apple Silicon, macOS 15 or later, and Rosetta 2**; install it under **Settings → Wine**. UWP packages are Windows-only. These community builds are ad-hoc signed, not Apple Developer signed or notarized; macOS may require explicit approval to open them.
+
+GitHub-hosted Apple Silicon Macs build and test the actual Darwin backend, Wine configuration, fork updater, CLI and GUI startup. The packaged DMG is mounted and copied before smoke tests run. You do not need to own a MacBook to run this validation. These checks do **not** prove Microsoft sign-in, graphics performance, native mod compatibility or a full Minecraft gameplay session on a user's Mac.
 
 ## Issue Reporting
 

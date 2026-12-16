@@ -1,30 +1,33 @@
 # Automated upstream release mirror
 
-The fork's `Mirror upstream release` workflow checks `LiteLDev/LeviLauncher` every six hours. A scheduled run uses the newest non-draft release only after both upstream Windows assets are present. It exits before allocating a Windows builder if the fork already has that tag with both mirrored asset names.
+`Mirror upstream release` checks `LiteLDev/LeviLauncher` every six hours. It selects the newest non-draft release once both Windows assets exist. If that release includes `LeviLauncher-macos-arm64-installer.dmg`, the fork must also build and test macOS before publishing. A fork release missing any required platform asset is incomplete and is rebuilt automatically.
 
-For each unmirrored release it:
+## Build and publication
 
-1. mirrors upstream `main` to the fork's dedicated `upstream-main` source-snapshot branch without overwriting LeviVanced's automation branch (upstream workflow files are omitted because GitHub forbids its Actions token from rewriting workflows);
-2. checks out the exact upstream release tag in detached mode;
-3. applies the reviewed `allowtrialinstall` policy patch and pinned legacy Preview extractor overlay with exact-match/collision guards;
-4. builds and tests `LeviLauncher.exe`;
-5. packages that exact executable as `LeviLauncher-amd64-installer.exe` using the upstream Inno Setup project and as updater ZIPs for in-app updates (`LeviLauncher.zip` for release v1.1.0+ and the compatibility `LeviLauncher_windows_amd64.zip` for builds installed from earlier LeviVanced releases);
-6. copies the upstream release name and changelog;
-7. copies the selected upstream release tag only after its assets exist, then publishes a `LeviVanced` release with the same tag and prerelease status; stable releases become the fork's latest release; and
-8. uploads the portable and installer assets under the same names used upstream, plus the updater ZIP.
+1. Sync upstream `main` to `upstream-main` as a source snapshot excluding upstream workflows; preserve the fork's automation branch.
+2. Copy automation outside the checkout, fetch the exact upstream tag and preserve its annotated tag object. The scoped `LEVIVANCED_WORKFLOW_TOKEN` is used only for this tag push and is removed before upstream code runs.
+3. Apply guarded fork changes and verify the pinned Windows legacy Preview DLL. Unknown source layouts or overlay collisions stop the build.
+4. Build and test the Windows native loader, frontend and launcher; package the tested executable as the Inno Setup installer. Generate byte-identical canonical and compatibility updater ZIPs.
+5. For macOS-capable upstream releases, use a GitHub-hosted `macos-15` Apple Silicon runner and the tested Windows loader artifact. Verify that the tag still points at the same commit. Build the native `.app` with the Wails version in `go.mod`, run tagged Go tests/vet and the frontend Wine bridge tests, then package the DMG.
+6. Verify the macOS ad-hoc code signature and DMG, mount it, copy the app, check arm64 architecture/version/CLI output, and require the GUI's main WebKit view to finish navigation. Keep smoke-test logs as a workflow artifact.
+7. Only after every applicable platform succeeds, verify all assets and publish the matching tag, upstream changelog and prerelease status. Stable releases become Latest; beta releases never replace Latest.
 
-Manual runs accept an optional upstream tag and a force-rebuild switch. Force rebuild replaces all three assets and refreshes release metadata. Rebuilding the same upstream tag does not increase the app version; users already on that version must download/reinstall it manually to obtain a custom-only change.
+Assets are `LeviLauncher.exe`, `LeviLauncher-amd64-installer.exe`, `LeviLauncher.zip`, `LeviLauncher_windows_amd64.zip`, and, where supported, `LeviLauncher-macos-arm64-installer.dmg`. Release notes include all SHA-256 hashes. Both updater ZIPs must contain exactly the tested portable executable.
 
-Builds made with `allowtrialinstall` query `IncrediblePie/LeviVanced` for updates. Preview builds automatically accept mirrored preview updates; stable builds retain the normal stable-only default. On upstream v1.1.0+ the fork only retargets upstream's own updater (API base URL and asset URL) and additionally fails closed: it requires `LeviLauncher.zip` to carry a `sha256:` digest in the release metadata and verifies the downloaded file against it (cached updater files are re-verified), otherwise the update aborts before installation. The `LeviLauncher_windows_amd64.zip` asset is still published only so already-installed v1.0.x LeviVanced builds keep working — new builds use `LeviLauncher.zip`. The installer metadata also points to the fork's Releases page. Ordinary builds without the custom patch continue using the upstream update source unchanged.
+Manual runs accept an upstream tag and `force_rebuild`. A same-tag rebuild does not increment the launcher version, so existing users must reinstall to receive a fork-only change. Historic betas are not backfilled automatically.
 
-The release note identifies the binaries as unsigned custom builds and includes their SHA-256 values. Native Release installation retains Microsoft entitlement responses, device binding, key-wrap authentication, package integrity checks, and KeyID matching. Custom Preview MSIXVC installation uses upstream v0.3.13's closed-source extractor instead; the wrapper verifies the exact DLL hash, preserves current loader preparation, and stages output before committing it. The DLL's internal key and integrity behavior is unaudited. See [legacy Preview extractor](legacy-preview-extractor.md).
+## Installer and updater behavior
 
-GitHub only evaluates scheduled workflows from a repository's default branch. As with all public GitHub repositories, GitHub may disable schedules after a prolonged period without repository activity; a manual workflow run re-enables/checks the mirror immediately.
+Windows Release keeps the native installation path. Windows Preview uses the pinned closed-source v0.3.13 extractor; its internal key/integrity handling remains unaudited. macOS retains upstream's native package installer and Wine runtime: no legacy Windows DLL is loaded by the macOS app. A usable package key is still required; this build does not grant game ownership or remove runtime restrictions.
 
-The encrypted `LEVIVANCED_WORKFLOW_TOKEN` repository secret is used only while copying the exact annotated upstream release tag. GitHub's built-in Actions token cannot introduce commits containing workflow changes. The workflow clears this token before checking out or executing any upstream release code.
+All fork builds query `IncrediblePie/LeviVanced`, including when **Receive Beta Updates** is enabled. Windows downloads the canonical updater ZIP; macOS selects the DMG from fork release metadata. Both downloaded and cached assets require a valid GitHub `sha256:` digest before installation. The compatibility ZIP keeps installed v1.0.x fork builds working.
 
-## Upstream layout compatibility
+macOS requirements follow upstream: native launcher macOS 14.6+, managed Wine Apple Silicon/macOS 15+/Rosetta 2. DMGs are ad-hoc signed and not notarized. Hosted validation covers builds, backend tests, CLI and GUI startup; it does not sign into Microsoft or run a complete Minecraft session through Wine, and cannot establish game performance or mod compatibility.
 
-Release mirroring is only supported for upstream releases whose source layout matches the patcher's reviewed guards (currently the v1.1.x series). The v1.1.0 series removed `internal/lip` (the LIP mirror test fixture in earlier releases is therefore no longer patched), pinned `go 1.27.3`, made `LeviLauncher.zip` the self-update asset, and removed the old self-update internals this fork used to rewrite. The release patcher now makes exactly two source-level changes to `internal/update/update.go` (the GitHub API base URL and the asset URL), injects a `Digest` field plus fail-closed verification helpers, and otherwise leaves upstream's updater untouched. Any upstream release whose files do not match the expected guards fails closed and stops the build; it is never published.
+## Source-layout compatibility
 
-Three upstream tests (`TestModSearchAndShow`, `TestSharedDetails`, `TestMigration_V11_AccountsDACL`) fail identically in upstream's own CI, which masks them by ignoring the `go test` exit code. The builder skips exactly those three with a documented `-skip` pattern and keeps everything else strict: the complete tagged Go test suite and vet must pass, and every failed command stops the builder before publication.
+The v1.1 patch remains available for existing Windows-only releases. Its three previously approved test exclusions remain scoped to that older layout. The modern macOS-capable path runs the full tagged suites without those exclusions. Upstream v1.2 accepts valid Trial keys in its shared native installer already; that behavior is preserved.
+
+Modern compatibility is maintained in `apply-release-patch.py` and `overlay-modern`; the original Windows Preview wrapper is shared. The Windows builder uses pinned Go 1.27.3 and selects Wails from the checked-out `go.mod`, so CLI and runtime versions match. Mac setup reads its Go version from the same file.
+
+GitHub evaluates scheduled workflows from the default branch and may disable them after prolonged repository inactivity. Manual dispatch checks the mirror immediately. A failed build or smoke test blocks publication; no platform result is silently ignored.

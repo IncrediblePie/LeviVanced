@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Upstream release tag (blank selects newest release with both Windows assets)"
+        description: "Upstream release tag (blank selects the newest ready release)"
         required: false
         type: string
       force_rebuild:
@@ -16,7 +16,7 @@ on:
         type: boolean
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: mirror-upstream-release
@@ -24,9 +24,6 @@ concurrency:
 
 env:
   UPSTREAM_REPOSITORY: LiteLDev/LeviLauncher
-  PORTABLE_ASSET: LeviLauncher.exe
-  INSTALLER_ASSET: LeviLauncher-amd64-installer.exe
-  UPDATE_ASSET: LeviLauncher_windows_amd64.zip
 
 jobs:
   detect:
@@ -36,70 +33,24 @@ jobs:
       should_build: ${{ steps.release.outputs.should_build }}
       tag: ${{ steps.release.outputs.tag }}
       prerelease: ${{ steps.release.outputs.prerelease }}
-      release_name: ${{ steps.release.outputs.release_name }}
-      upstream_url: ${{ steps.release.outputs.upstream_url }}
+      macos: ${{ steps.release.outputs.macos }}
     steps:
+      - uses: actions/checkout@v7
+      - name: Test release completeness and patch guards
+        run: python3 .github/automation/test-release.py
       - name: Select upstream release
         id: release
-        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           REQUESTED_TAG: ${{ inputs.release_tag }}
           FORCE_REBUILD: ${{ inputs.force_rebuild }}
-        run: |
-          $ErrorActionPreference = "Stop"
-          if ($env:REQUESTED_TAG) {
-            $release = gh api "repos/$env:UPSTREAM_REPOSITORY/releases/tags/$env:REQUESTED_TAG" | ConvertFrom-Json
-          } else {
-            $releases = gh api "repos/$env:UPSTREAM_REPOSITORY/releases?per_page=100" | ConvertFrom-Json
-            $release = $releases | Where-Object {
-              -not $_.draft -and
-              $_.assets.name -contains $env:PORTABLE_ASSET -and
-              $_.assets.name -contains $env:INSTALLER_ASSET
-            } | Select-Object -First 1
-          }
-          if (-not $release) {
-            throw "No published upstream release with both required Windows assets was found."
-          }
-          if ($release.draft -or
-              $release.assets.name -notcontains $env:PORTABLE_ASSET -or
-              $release.assets.name -notcontains $env:INSTALLER_ASSET) {
-            throw "Upstream release $($release.tag_name) is not ready: both Windows assets must be published."
-          }
-
-          $shouldBuild = $true
-          $existing = $null
-          try {
-            $existing = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$($release.tag_name)" 2>$null | ConvertFrom-Json
-          } catch {
-            if ($LASTEXITCODE -ne 1) { throw }
-          }
-          $forced = $env:FORCE_REBUILD -eq "true"
-          if ($existing -and -not $forced) {
-            $hasPortable = $existing.assets.name -contains $env:PORTABLE_ASSET
-            $hasInstaller = $existing.assets.name -contains $env:INSTALLER_ASSET
-            $hasUpdater = $existing.assets.name -contains $env:UPDATE_ASSET
-            $hasUpdaterZip = $existing.assets.name -contains 'LeviLauncher.zip'
-            if ($hasPortable -and $hasInstaller -and $hasUpdater -and $hasUpdaterZip) {
-              $shouldBuild = $false
-            }
-          }
-
-          "should_build=$($shouldBuild.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
-          "tag=$($release.tag_name)" >> $env:GITHUB_OUTPUT
-          "prerelease=$($release.prerelease.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
-          "upstream_url=$($release.html_url)" >> $env:GITHUB_OUTPUT
-          "release_name=$($release.name -replace '[\r\n]', ' ')" >> $env:GITHUB_OUTPUT
-          if ($shouldBuild) {
-            "Selected $($release.tag_name) for a custom build."
-          } else {
-            "Release $($release.tag_name) is already mirrored with both assets; builder will not run."
-          }
-          exit 0
+        run: python3 .github/automation/release.py select
 
   sync:
     name: Sync upstream mirror branch
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -123,61 +74,40 @@ jobs:
           git commit -m "Sync upstream main ${upstream_sha}"
           git push --force origin HEAD:refs/heads/upstream-main
 
-  build-and-release:
-    name: Build and publish ${{ needs.detect.outputs.tag }}
+  build-windows:
+    name: Build Windows ${{ needs.detect.outputs.tag }}
     needs: [detect, sync]
     if: needs.detect.outputs.should_build == 'true'
     runs-on: windows-2022
+    timeout-minutes: 60
+    outputs:
+      source_commit: ${{ steps.prepare.outputs.source_commit }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          ref: main
-          submodules: recursive
+          ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
+      - name: Check out and patch exact upstream release
+        id: prepare
+        env:
+          RELEASE_TAG: ${{ needs.detect.outputs.tag }}
+          IS_PRERELEASE: ${{ needs.detect.outputs.prerelease }}
+          SYNC_TOKEN: ${{ secrets.LEVIVANCED_WORKFLOW_TOKEN }}
+        run: python .github/automation/prepare-release.py --push-tag
+
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Set up xmake
-        uses: xmake-io/github-action-setup-xmake@v1
+      - uses: xmake-io/github-action-setup-xmake@v1
         with:
           xmake-version: "3.0.9"
 
-      - name: Check out exact upstream release and apply policy patch
-        shell: pwsh
-        env:
-          RELEASE_TAG: ${{ needs.detect.outputs.tag }}
-          IS_PRERELEASE: ${{ needs.detect.outputs.prerelease }}
-          SYNC_TOKEN: ${{ secrets.LEVIVANCED_WORKFLOW_TOKEN }}
-        run: |
-          $ErrorActionPreference = "Stop"
-          Copy-Item ".github/automation/apply-allow-trial-install.ps1" "$env:RUNNER_TEMP/apply-allow-trial-install.ps1"
-          Copy-Item ".github/automation/build-allow-trial-install.ps1" "$env:RUNNER_TEMP/build-allow-trial-install.ps1"
-          Copy-Item ".github/automation/overlay" "$env:RUNNER_TEMP/overlay" -Recurse
-          git remote add upstream "https://github.com/$env:UPSTREAM_REPOSITORY.git"
-          git fetch upstream "refs/tags/$env:RELEASE_TAG`:refs/tags/upstream/$env:RELEASE_TAG" --force
-          $releaseCommit = git rev-list -n 1 "refs/tags/upstream/$env:RELEASE_TAG"
-          if (-not $releaseCommit) { throw "Cannot resolve upstream tag $env:RELEASE_TAG" }
-          if (-not $env:SYNC_TOKEN) { throw "LEVIVANCED_WORKFLOW_TOKEN is not configured." }
-          $authenticatedOrigin = "https://x-access-token:$env:SYNC_TOKEN@github.com/$env:GITHUB_REPOSITORY.git"
-          git push --force $authenticatedOrigin "refs/tags/upstream/$env:RELEASE_TAG`:refs/tags/$env:RELEASE_TAG"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $authenticatedOrigin = $null
-          $env:SYNC_TOKEN = $null
-          git checkout --detach $releaseCommit
-          git submodule update --init --recursive
-          New-Item -ItemType Directory -Path scripts -Force | Out-Null
-          Copy-Item "$env:RUNNER_TEMP/build-allow-trial-install.ps1" "scripts/build-allow-trial-install.ps1"
-          $prerelease = $env:IS_PRERELEASE -eq "true"
-          & "$env:RUNNER_TEMP/apply-allow-trial-install.ps1" -RepoRoot $env:GITHUB_WORKSPACE -Prerelease $prerelease
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-
-      - name: Build portable executable and run quality gates
+      - name: Build Windows executable and run quality gates
         shell: pwsh
         run: |
           & ".\scripts\build-allow-trial-install.ps1" -OutputPath "bin\LeviLauncher.exe"
@@ -188,11 +118,10 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           choco install innosetup --yes --no-progress
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $candidateDirs = @(
-            "${env:ProgramFiles(x86)}\Inno Setup 7",
-            "${env:ProgramFiles(x86)}\Inno Setup 6",
-            "$env:ProgramFiles\Inno Setup 7",
-            "$env:ProgramFiles\Inno Setup 6"
+            "${env:ProgramFiles(x86)}\Inno Setup 7", "${env:ProgramFiles(x86)}\Inno Setup 6",
+            "$env:ProgramFiles\Inno Setup 7", "$env:ProgramFiles\Inno Setup 6"
           )
           $iscc = $candidateDirs | ForEach-Object { Join-Path $_ "ISCC.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $iscc) { throw "ISCC.exe was not found after installing Inno Setup." }
@@ -210,14 +139,12 @@ jobs:
             }
           }
           "ISCC_PATH=$iscc" >> $env:GITHUB_ENV
-          $innoDir >> $env:GITHUB_PATH
 
-      - name: Package installer from the tested executable
+      - name: Package and verify Windows assets
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $wails = Join-Path $env:LOCALAPPDATA "LeviLauncherBuildTools\bin\wails3.exe"
-          if (-not (Test-Path $wails)) { throw "Pinned Wails CLI was not found." }
           & $wails generate webview2bootstrapper -dir "build/windows/inno"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node "build/windows/download-vcredist.mjs" amd64 "build/windows/inno"
@@ -226,100 +153,116 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node "build/windows/inno/wizard-ui.test.mjs"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $versionMatch = Select-String -Path "build/config.yml" -Pattern 'version:\s*"([^"]+)"' | Select-Object -First 1
-          if (-not $versionMatch) { throw "Cannot read application version from build/config.yml" }
-          $appVersion = $versionMatch.Matches[0].Groups[1].Value
+          $match = Select-String -Path "build/config.yml" -Pattern '^  version:\s*"([^"]+)"'
+          if (-not $match) { throw "Cannot read application version" }
+          $version = $match.Matches[0].Groups[1].Value
           $binary = (Resolve-Path "bin/LeviLauncher.exe").Path
           Push-Location "build/windows/inno"
           try {
-            & $env:ISCC_PATH "/DAppName=LeviLauncher" "/DAppPublisher=LeviMC" "/DAppArch=amd64" "/DAppVersion=$appVersion" "/DAppBinaryPath=$binary" "project.iss"
+            & $env:ISCC_PATH "/DAppName=LeviLauncher" "/DAppPublisher=LeviMC" "/DAppArch=amd64" "/DAppVersion=$version" "/DAppBinaryPath=$binary" "project.iss"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          } finally {
-            Pop-Location
-          }
-
-      - name: Verify release assets
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          Compress-Archive -LiteralPath "bin/LeviLauncher.exe" -DestinationPath "bin/LeviLauncher_windows_amd64.zip" -CompressionLevel Optimal -Force
+          } finally { Pop-Location }
           Compress-Archive -LiteralPath "bin/LeviLauncher.exe" -DestinationPath "bin/LeviLauncher.zip" -CompressionLevel Optimal -Force
-          $expected = @("bin/LeviLauncher.exe", "bin/LeviLauncher-amd64-installer.exe", "bin/LeviLauncher_windows_amd64.zip", "bin/LeviLauncher.zip")
-          $lines = foreach ($path in $expected) {
-            if (-not (Test-Path $path -PathType Leaf)) { throw "Missing release asset: $path" }
-            $item = Get-Item $path
-            if ($item.Length -lt 1MB) { throw "Release asset is unexpectedly small: $path" }
-            $hash = (Get-FileHash $path -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$hash  $($item.Name)"
-          }
-          $lines | Set-Content "bin/SHA256SUMS.txt"
-          $lines | ForEach-Object { Write-Host $_ }
-
-      - name: Publish matching fork release
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.detect.outputs.tag }}
-          RELEASE_NAME: ${{ needs.detect.outputs.release_name }}
-          IS_PRERELEASE: ${{ needs.detect.outputs.prerelease }}
-          UPSTREAM_URL: ${{ needs.detect.outputs.upstream_url }}
-        run: |
-          $ErrorActionPreference = "Stop"
-          $upstream = gh api "repos/$env:UPSTREAM_REPOSITORY/releases/tags/$env:RELEASE_TAG" | ConvertFrom-Json
-          $kind = if ($env:IS_PRERELEASE -eq "true") { "Preview" } else { "Latest stable" }
-          $bodyPath = Join-Path $env:RUNNER_TEMP "release-notes.md"
-          @"
-          > [!NOTE]
-          > Automated **$kind LeviVanced build** of [$env:UPSTREAM_REPOSITORY $env:RELEASE_TAG]($env:UPSTREAM_URL).
-          > Release MSIXVC installs accept valid Microsoft-returned Trial or Full keys. Preview MSIXVC installs use the unmodified legacy `launcher_core.dll` from upstream v0.3.13 instead of the newer WAM license path.
-          > This does not grant Minecraft ownership or patch its runtime to unlock the full game. The legacy extractor is closed-source and its internal key/integrity handling is unaudited. Assets are unsigned. See [legacy extractor notes](https://github.com/IncrediblePie/LeviVanced/blob/main/docs/development/legacy-preview-extractor.md).
-
-          ## Checksums
-
-          ``````text
-          $(Get-Content "bin/SHA256SUMS.txt" -Raw)
-          ``````
-
-          ---
-
-          $($upstream.body)
-          "@ | Set-Content $bodyPath
-
-          $title = "LeviVanced $env:RELEASE_TAG"
-          $isPrerelease = $env:IS_PRERELEASE -eq "true"
-          $latestValue = (-not $isPrerelease).ToString().ToLowerInvariant()
-          gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json tagName 2>$null | Out-Null
-          $releaseExists = $LASTEXITCODE -eq 0
-          $global:LASTEXITCODE = 0
-          if ($releaseExists) {
-            gh release edit $env:RELEASE_TAG --title $title --notes-file $bodyPath "--prerelease=$($isPrerelease.ToString().ToLowerInvariant())" "--latest=$latestValue" --repo $env:GITHUB_REPOSITORY
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-            gh release upload $env:RELEASE_TAG "bin/LeviLauncher.exe" "bin/LeviLauncher-amd64-installer.exe" "bin/LeviLauncher_windows_amd64.zip" "bin/LeviLauncher.zip" --clobber --repo $env:GITHUB_REPOSITORY
-          } else {
-            $createArgs = @(
-              "release", "create", $env:RELEASE_TAG,
-              "bin/LeviLauncher.exe", "bin/LeviLauncher-amd64-installer.exe", "bin/LeviLauncher_windows_amd64.zip", "bin/LeviLauncher.zip",
-              "--verify-tag", "--title", $title, "--notes-file", $bodyPath,
-              "--repo", $env:GITHUB_REPOSITORY
-            )
-            if ($isPrerelease) {
-              $createArgs += @("--prerelease", "--latest=false")
-            } else {
-              $createArgs += "--latest"
-            }
-            & gh @createArgs
-          }
+          Copy-Item "bin/LeviLauncher.zip" "bin/LeviLauncher_windows_amd64.zip" -Force
+          python "$env:RUNNER_TEMP/levivanced-automation/release.py" verify
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY
 
-      - name: Upload workflow artifact
-        uses: actions/upload-artifact@v7.0.0
+      - name: Upload tested Windows assets
+        uses: actions/upload-artifact@v7
         with:
-          name: LeviLauncher-${{ needs.detect.outputs.tag }}-allow-trial
+          name: levivanced-windows
           path: |
             bin/LeviLauncher.exe
             bin/LeviLauncher-amd64-installer.exe
-            bin/LeviLauncher_windows_amd64.zip
             bin/LeviLauncher.zip
-            bin/SHA256SUMS.txt
+            bin/LeviLauncher_windows_amd64.zip
           if-no-files-found: error
+
+      - name: Upload tested native loader for macOS
+        if: needs.detect.outputs.macos == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-loader-windows-x64
+          path: internal/leviloader/LeviLauncher.dll
+          if-no-files-found: error
+
+  build-macos:
+    name: Build and test macOS arm64
+    needs: [detect, build-windows]
+    if: needs.detect.outputs.macos == 'true'
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Check out and patch the same upstream release
+        env:
+          RELEASE_TAG: ${{ needs.detect.outputs.tag }}
+          IS_PRERELEASE: ${{ needs.detect.outputs.prerelease }}
+          EXPECTED_COMMIT: ${{ needs.build-windows.outputs.source_commit }}
+        run: python3 .github/automation/prepare-release.py
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-loader-windows-x64
+          path: internal/leviloader
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build, test and package macOS app
+        run: bash "$RUNNER_TEMP/levivanced-automation/build-macos.sh"
+
+      - name: Install DMG and smoke-test CLI and GUI
+        run: python3 "$RUNNER_TEMP/levivanced-automation/test-macos-bundle.py" --dmg bin/LeviLauncher-macos-arm64-installer.dmg
+
+      - name: Upload macOS smoke-test logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-smoke-logs
+          path: bin/macos-smoke
+          if-no-files-found: ignore
+
+      - name: Upload tested macOS installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: levivanced-macos
+          path: bin/LeviLauncher-macos-arm64-installer.dmg
+          if-no-files-found: error
+
+  publish:
+    name: Publish verified release
+    needs: [detect, build-windows, build-macos]
+    if: >-
+      always() && needs.detect.outputs.should_build == 'true' &&
+      needs.build-windows.result == 'success' &&
+      (needs.build-macos.result == 'success' ||
+       (needs.detect.outputs.macos == 'false' && needs.build-macos.result == 'skipped'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: levivanced-*
+          merge-multiple: true
+          path: bin
+      - name: Publish matching fork release after all platform gates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.detect.outputs.tag }}
+        run: python3 .github/automation/release.py publish --macos '${{ needs.detect.outputs.macos }}'

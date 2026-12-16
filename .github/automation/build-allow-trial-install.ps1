@@ -12,6 +12,9 @@ $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
 $goVersion = "1.27.3"
 $goArchiveSha256 = "f26081f438319757f8a1b46d7d0b2c5ec7583d4038e485e0aa725cfde7885fff"
 $wailsVersion = "v3.0.0"
+$wailsMatch = [regex]::Match([IO.File]::ReadAllText((Join-Path $repoRoot 'go.mod')), '(?m)^\s*github\.com/wailsapp/wails/v3\s+(\S+)')
+if (-not $wailsMatch.Success) { throw 'Cannot determine the Wails version from go.mod.' }
+$wailsVersion = $wailsMatch.Groups[1].Value
 $toolRoot = Join-Path $env:LOCALAPPDATA "LeviLauncherBuildTools"
 $goRoot = Join-Path $toolRoot "go-$goVersion"
 $goExe = Join-Path $goRoot "go\bin\go.exe"
@@ -143,12 +146,12 @@ try {
     Invoke-Checked $npmExe @("run", "build") (Join-Path $repoRoot "frontend")
 
     if (-not $SkipTests) {
-        # Upstream ships a small number of tests that fail identically in upstream's own CI;
-        # upstream's workflow masks them by ignoring the `go test` exit code. Skip exactly
-        # those; every other failure still stops the build before publication.
-        $knownBrokenUpstreamTests = '^(TestModSearchAndShow|TestSharedDetails|TestMigration_V11_AccountsDACL)$'
-        Write-Host "Skipping upstream tests confirmed broken in upstream CI: $knownBrokenUpstreamTests" -ForegroundColor Yellow
-        Invoke-Checked $goExe @("test", "-count=1", "-tags", "allowtrialinstall", "-skip", $knownBrokenUpstreamTests, "./...")
+        $testArgs = @("test", "-count=1", "-tags", "allowtrialinstall")
+        if (-not (Test-Path (Join-Path $repoRoot 'build/native/macos.py'))) {
+            # Retain the user-approved exclusions only for the old v1.1 layout.
+            $testArgs += @("-skip", '^(TestModSearchAndShow|TestSharedDetails|TestMigration_V11_AccountsDACL)$')
+        }
+        Invoke-Checked $goExe ($testArgs + @("./..."))
         Invoke-Checked $goExe @("vet", "-tags", "allowtrialinstall", "./...")
     }
 
