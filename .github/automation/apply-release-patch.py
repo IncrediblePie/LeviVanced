@@ -62,6 +62,33 @@ def write_windows_resources(root, version):
     (root / "build/windows/info.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
 
 
+def guard_windows_tests(root):
+    # These suites exercise Win32 hidden attributes, file sharing and UWP
+    # registration. Their missing build tags prevent Darwin's test build.
+    for relative, package in (
+        ("internal/storage/migration_instance_files_external_refs_test.go", "storage"),
+        ("internal/storage/migration_journal_crash_downgrade_test.go", "storage"),
+        ("internal/uwp/migration_instance_files_external_refs_test.go", "uwp"),
+    ):
+        replace_once(root, relative, f"package {package}\n",
+                     f"//go:build windows\n\npackage {package}\n")
+    # POSIX permits renaming files that are open. Only these cases require
+    # Windows deny-delete sharing to simulate an instance that is in use.
+    for filename, tests in (
+        ("migrate_test.go", ("TestPrepareUndoesEverythingWhenAnInstanceIsInUse",
+                             "TestPrepareUndoRestoresTheExistingCurrentLayout")),
+        ("migration_critic_test.go", ("TestMigration_CR1ConcurrentPrepareDoesNotUndoALiveMigration",)),
+        ("hunt_runtime_consumers_test.go", ("TestHunt_runtime_consumers_UnmovedPendingPathReportedMoved",)),
+    ):
+        relative = "internal/storage/" + filename
+        replace_once(root, relative, "import (\n", 'import (\n\t"runtime"\n')
+        for name in tests:
+            signature = f"func {name}(t *testing.T) {{\n"
+            replace_once(root, relative, signature, signature +
+                         '\tif runtime.GOOS != "windows" {\n'
+                         '\t\tt.Skip("requires Windows deny-delete file sharing")\n\t}\n')
+
+
 def apply(root, overlay, prerelease):
     core = overlay / "internal/legacyextractor/launcher_core.dll"
     if hashlib.sha256(core.read_bytes()).hexdigest() != "f557c21c08cd89c58bb6d47dd87d27402d4043ad8741b30fc5df91f796ff89aa":
@@ -137,6 +164,7 @@ def apply(root, overlay, prerelease):
         raise ValueError("Missing app version in build/config.yml")
     config.write_text(text, encoding="utf-8")
     write_windows_resources(root, version[1])
+    guard_windows_tests(root)
     copy_reviewed(overlay, root, modern_events=True)
     copy_reviewed(Path(__file__).parent / "overlay-modern", root)
     mod = root / "go.mod"
