@@ -89,6 +89,44 @@ def guard_windows_tests(root):
                          '\t\tt.Skip("requires Windows deny-delete file sharing")\n\t}\n')
 
 
+def guard_darwin_tests(root):
+    # GDK registration migration models Windows registry paths and NTFS path
+    # spellings; keep compiling it everywhere, but execute it only on Windows.
+    gdk_test = "internal/gdk/migration_instance_files_external_refs_test.go"
+    replace_once(root, gdk_test, '"path/filepath"\n\t"strings"',
+                 '"path/filepath"\n\t"runtime"\n\t"strings"')
+    signature = "func TestMigration_P7_GDKRegistrationAfterMigration(t *testing.T) {\n"
+    replace_once(root, gdk_test, signature, signature +
+                 '\tif runtime.GOOS != "windows" {\n'
+                 '\t\tt.Skip("requires Windows GDK registration and path semantics")\n\t}\n')
+
+    # Installer names may arrive with Windows separators even when the
+    # launcher is running on macOS.
+    replace_once(root, "internal/catalog/installer.go",
+                 "name := filepath.Base(strings.TrimSpace(path))",
+                 'name := filepath.Base(strings.ReplaceAll(strings.TrimSpace(path), `\\`, "/"))')
+
+    # POSIX can unlink an open temp file, so its name need not remain visible
+    # while the pack callback runs. Windows still checks the named temp file;
+    # every platform checks that it is gone after FetchBlobs returns.
+    remote_test = "internal/pkgcore/gitproto/remote_test.go"
+    replace_once(root, remote_test, '"reflect"\n\t"slices"',
+                 '"reflect"\n\t"runtime"\n\t"slices"')
+    replace_once(root, remote_test,
+                 'if len(entries) != 1 || !strings.HasSuffix(entries[0].Name(), ".tmp") {',
+                 'if runtime.GOOS == "windows" && (len(entries) != 1 || !strings.HasSuffix(entries[0].Name(), ".tmp")) {')
+
+    # This fixture relies on the Windows trust store containing Microsoft's
+    # Appx signing root; the native macOS installer doesn't consume Appx.
+    signature_test = "internal/uwp/delta_signature_test.go"
+    replace_once(root, signature_test, '"os"\n\t"testing"',
+                 '"os"\n\t"runtime"\n\t"testing"')
+    signature = "func TestVerifyAppxSignatureAcceptsMicrosoftPackage(t *testing.T) {\n"
+    replace_once(root, signature_test, signature, signature +
+                 '\tif runtime.GOOS != "windows" {\n'
+                 '\t\tt.Skip("requires the Windows Microsoft Appx trust store")\n\t}\n')
+
+
 def apply(root, overlay, prerelease):
     core = overlay / "internal/legacyextractor/launcher_core.dll"
     if hashlib.sha256(core.read_bytes()).hexdigest() != "f557c21c08cd89c58bb6d47dd87d27402d4043ad8741b30fc5df91f796ff89aa":
@@ -165,6 +203,7 @@ def apply(root, overlay, prerelease):
     config.write_text(text, encoding="utf-8")
     write_windows_resources(root, version[1])
     guard_windows_tests(root)
+    guard_darwin_tests(root)
     copy_reviewed(overlay, root, modern_events=True)
     copy_reviewed(Path(__file__).parent / "overlay-modern", root)
     mod = root / "go.mod"
