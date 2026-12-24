@@ -1,0 +1,58 @@
+name: Manual LeviVanced test build
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Upstream LeviLauncher tag to build
+        required: true
+        type: string
+        default: v1.2.0-beta.7
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-test:
+    name: Build unpublished Windows test executable
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+
+      - name: Prepare exact upstream release with LeviVanced patch
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          IS_PRERELEASE: "true"
+          UPSTREAM_REPOSITORY: LiteLDev/LeviLauncher
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: python .github/automation/prepare-release.py
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - uses: xmake-io/github-action-setup-xmake@v1
+        with:
+          xmake-version: "3.0.9"
+
+      - name: Build and run quality gates
+        shell: pwsh
+        run: |
+          & ".\scripts\build-allow-trial-install.ps1" -OutputPath "bin\LeviVanced-India-Market-Test.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Upload unpublished test executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: LeviVanced-India-Market-Test-${{ inputs.release_tag }}
+          path: bin/LeviVanced-India-Market-Test.exe
+          if-no-files-found: error
+          retention-days: 14
