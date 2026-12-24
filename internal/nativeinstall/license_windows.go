@@ -66,6 +66,7 @@ func requestContentLicense(device, contentID string) contentLicenseResponse {
 	}
 	var parsed contentLicenseResponse
 	must(json.Unmarshal(data, &parsed))
+	reportContentLicenseSatisfactionFailure(parsed, contentID, active.options.Market)
 	return parsed
 }
 

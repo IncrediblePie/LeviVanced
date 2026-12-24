@@ -18,11 +18,11 @@ import (
 
 func main() {
 	cache := flag.String("cache", "", "LeviLauncher device authorization cache directory (required; account comes from Windows)")
-	market := flag.String("market", "US", "Two-letter Store market")
+	market := flag.String("market", "", "Two-letter Store market (default Windows region)")
 	full := flag.Bool("require-full", true, "Reject trial licenses")
 	flag.Parse()
 	if flag.NArg() != 2 || *cache == "" {
-		fmt.Fprintln(os.Stderr, "Usage: msixvc-native [-cache directory] [-market US] [-require-full] input.msixvc new-output-directory")
+		fmt.Fprintln(os.Stderr, "Usage: msixvc-native [-cache directory] [-market CC] [-require-full] input.msixvc new-output-directory")
 		os.Exit(2)
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)

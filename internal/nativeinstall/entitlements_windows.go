@@ -50,8 +50,9 @@ type catalogProduct struct {
 
 // Use the current public catalog rather than hardcoding version-specific content IDs.
 func catalogContentID(ctx context.Context, productID, family string) string {
+	catalogURL := "https://displaycatalog.mp.microsoft.com/v7.0/products/" + productID + "?market=" + active.options.Market + "&languages=en-us"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		"https://displaycatalog.mp.microsoft.com/v7.0/products/"+productID+"?market=US&languages=en-us", nil)
+		catalogURL, nil)
 	must(err)
 	res, err := httpClient().Do(req)
 	must(err)
@@ -189,7 +190,7 @@ func checkGameLicenses(ctx context.Context, dir, expectedXUID string, forceRefre
 	defer cancel()
 	var account *licenseAccount
 	err := accountOperation(ctx, dir, func() {
-		active.options.Market = "US"
+		active.options.Market = currentStoreMarket()
 		beginLicenseAccount(ctx, expectedXUID)
 		account = active.account
 		if !forceRefresh {

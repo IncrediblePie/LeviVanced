@@ -99,6 +99,23 @@ def apply(root, overlay, prerelease):
     installer = (root / "internal/mcservice/installer.go").read_text(encoding="utf-8")
     if installer.count("RequireFullLicense: false,") != 1:
         raise ValueError("Review upstream's native install policy before building")
+    replace_once(root, "internal/nativeinstall/install.go",
+                 'active.options.Market = "US"',
+                 "active.options.Market = currentStoreMarket()")
+    replace_once(root, "internal/nativeinstall/entitlements.go",
+                 'active.options.Market = "US"',
+                 "active.options.Market = currentStoreMarket()")
+    replace_once(root, "internal/nativeinstall/entitlements.go",
+                 '?market=US&languages=en-us',
+                 '?market="+active.options.Market+"&languages=en-us')
+    replace_once(root, "internal/nativeinstall/license.go",
+                 'log.Printf("Store content license: market=%s satisfaction=%d key_count=%d", active.options.Market, failure.Code, keyCount)',
+                 'log.Printf("Store content license: market=%s content_id=%s satisfaction=0x%08X key_count=%d", active.options.Market, contentID, uint32(failure.Code), keyCount)')
+    replace_once(root, "cmd/msixvc-native/main_windows.go",
+                 'flag.String("market", "US", "Two-letter Store market")',
+                 'flag.String("market", "", "Two-letter Store market (default Windows region)")')
+    replace_once(root, "cmd/msixvc-native/main_windows.go",
+                 '[-market US]', '[-market CC]')
     replace_once(root, "internal/mcservice/installer.go",
                  "func InstallExtractMsixvc(ctx context.Context, name string, folderName string, isPreview bool) string {",
                  "func installExtractMsixvcNative(ctx context.Context, name string, folderName string, isPreview bool) string {")
