@@ -1,4 +1,5 @@
 name: Manual LeviVanced test build
+run-name: Test ${{ inputs.release_tag }} on ${{ inputs.target }}
 
 on:
   workflow_dispatch:
@@ -8,32 +9,43 @@ on:
         required: true
         type: string
         default: v1.2.0-beta.7
+      target:
+        description: Test platform and hosted runner
+        required: true
+        type: choice
+        default: macos-26
+        options:
+          - macos-26
+          - macos-15
+          - windows-2022
 
 permissions:
   contents: read
 
+env:
+  UPSTREAM_REPOSITORY: LiteLDev/LeviLauncher
+  RELEASE_TAG: ${{ inputs.release_tag }}
+  IS_PRERELEASE: ${{ contains(inputs.release_tag, '-') && 'true' || 'false' }}
+
 jobs:
-  build-windows-test:
-    name: Build unpublished Windows test executable
+  windows:
+    name: Build and test Windows loader
     runs-on: windows-2022
     timeout-minutes: 60
+    outputs:
+      source_commit: ${{ steps.prepare.outputs.source_commit }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          ref: ${{ github.ref }}
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Prepare exact upstream release with LeviVanced patch
-        shell: pwsh
-        env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
-          IS_PRERELEASE: "true"
-          UPSTREAM_REPOSITORY: LiteLDev/LeviLauncher
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          RUNNER_TEMP: ${{ runner.temp }}
+        id: prepare
         run: python .github/automation/prepare-release.py
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
+        if: inputs.target == 'windows-2022'
         with:
           node-version: 24
           cache: npm
@@ -43,16 +55,89 @@ jobs:
         with:
           xmake-version: "3.0.9"
 
-      - name: Build and run quality gates
+      # Wine needs the x64 loader, but the Windows launcher and installer
+      # are unnecessary for a Mac test. Reuse this job on Mac-only retries.
+      - name: Compile and test x64 loader for Wine
+        if: inputs.target != 'windows-2022'
+        working-directory: native/levilauncher
         shell: pwsh
         run: |
-          & ".\scripts\build-allow-trial-install.ps1" -OutputPath "bin\LeviVanced-India-Market-Test.exe"
+          xmake f -p windows -a x64 -m release --toolchain=msvc --deploy=y -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake build -r LeviLauncher
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake -y native_tests
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake run native_tests
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@v7
+        if: inputs.target != 'windows-2022'
+        with:
+          name: native-loader-windows-x64
+          path: internal/leviloader/LeviLauncher.dll
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Build Windows executable and run quality gates
+        if: inputs.target == 'windows-2022'
+        shell: pwsh
+        run: |
+          & ".\scripts\build-allow-trial-install.ps1" -OutputPath "bin\LeviVanced-Windows-Test.exe"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Upload unpublished test executable
-        uses: actions/upload-artifact@v4
+        if: inputs.target == 'windows-2022'
+        uses: actions/upload-artifact@v7
         with:
-          name: LeviVanced-India-Market-Test-${{ inputs.release_tag }}
-          path: bin/LeviVanced-India-Market-Test.exe
+          name: LeviVanced-Windows-Test-${{ inputs.release_tag }}
+          path: bin/LeviVanced-Windows-Test.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  macos:
+    name: Build and verify Apple Silicon DMG
+    needs: windows
+    if: inputs.target == 'macos-26' || inputs.target == 'macos-15'
+    runs-on: ${{ inputs.target == 'macos-15' && 'macos-15' || 'macos-26' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Prepare the same upstream commit as the loader
+        env:
+          EXPECTED_COMMIT: ${{ needs.windows.outputs.source_commit }}
+        run: |
+          test -n "$EXPECTED_COMMIT"
+          python3 .github/automation/prepare-release.py
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-loader-windows-x64
+          path: internal/leviloader
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build, test and package the app
+        run: bash "$RUNNER_TEMP/levivanced-automation/build-macos.sh"
+      - name: Verify the installed DMG, CLI and WebKit startup
+        run: |
+          python3 "$RUNNER_TEMP/levivanced-automation/test-macos-bundle.py" --dmg bin/LeviLauncher-macos-arm64-installer.dmg
+          cd bin
+          shasum -a 256 LeviLauncher-macos-arm64-installer.dmg | tee SHA256SUMS.txt
+      - name: Upload unpublished macOS test DMG
+        uses: actions/upload-artifact@v7
+        with:
+          name: LeviVanced-macOS-arm64-Test-${{ inputs.release_tag }}
+          path: |
+            bin/LeviLauncher-macos-arm64-installer.dmg
+            bin/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14

@@ -100,7 +100,8 @@ class ReleaseTests(unittest.TestCase):
 
         script = Path(__file__).with_name("build-macos.sh").read_text(encoding="utf-8")
         match = re.search(r"macos_test_skip='([^']+)'", script)
-        self.assertIsNotNone(match)
+        if match is None:
+            self.fail("Missing macOS migration test exclusions")
         skip = re.compile(match.group(1))
         for name in (
             "TestHunt_state_space_AllStoresInOneStart",
