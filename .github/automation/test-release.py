@@ -23,6 +23,54 @@ patch = load("release_patch", "apply-release-patch.py")
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_license_messages_cover_both_views_and_preserve_statuses(self):
+        translations = json.loads(Path(__file__).with_name('license-messages.json').read_text(encoding='utf-8'))
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            for locale in translations:
+                fixture: dict[str, object] = {
+                    'useravatar': {'authorization': {'trial': 'old', 'not_entitled': 'denied', 'authorized': 'owned'}}
+                }
+                if locale == 'en_US':
+                    fixture['troubleshoot'] = {'license': {
+                        'trial': {'title': 'old', 'body': 'old', 'banner': 'old'},
+                        'error': {'title': 'offline'},
+                    }}
+                (root / f'{locale}.json').write_bytes(json.dumps(fixture).encode() + b'\r\n')
+
+            patch.patch_license_messages(root, has_insights=True)
+            first = {path: path.read_bytes() for path in root.glob('*.json')}
+            patch.patch_license_messages(root, has_insights=True)
+            for path, raw in first.items():
+                with self.subTest(locale=path.stem):
+                    self.assertEqual(path.read_bytes(), raw)
+                    self.assertNotIn(b'\n', raw.replace(b'\r\n', b''))
+                    data = json.loads(raw)
+                    badges = data['useravatar']['authorization']
+                    self.assertEqual(badges['authorized'], 'owned')
+                    self.assertEqual(badges['not_entitled'], 'denied')
+                    notices = data['troubleshoot']['license']
+                    trial = notices['trial']
+                    self.assertIn('{{channel}}', trial['title'])
+                    self.assertIn(badges['trial'], trial['title'])
+                    self.assertIn('LeviVanced', trial['banner'])
+                    self.assertIn(trial['banner'], trial['body'])
+                    self.assertIn('Xbox', notices['none']['body'])
+                    self.assertIn('{{channel}}', data['diagnostics']['check']['license']['channel_trial'])
+                    if path.stem == 'en_US':
+                        self.assertEqual(notices['error']['title'], 'offline')
+                        self.assertNotIn('will fail', trial['banner'])
+
+    def test_missing_trial_template_is_not_silently_replaced(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            path = root / 'en_US.json'
+            path.write_text('{"useravatar":{"authorization":{"trial":"Trial only"}}}', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'trial message layout changed'):
+                patch.patch_license_messages(root, has_insights=True)
+            patch.patch_license_messages(root, has_insights=False)
+            self.assertEqual(json.loads(path.read_bytes()), {'useravatar': {'authorization': {'trial': 'Trial'}}})
+
     def test_missing_macos_asset_requires_rebuild(self):
         metadata = {"assets": [{"name": name, "size": 100} for name in release.WINDOWS_ASSETS]}
         self.assertTrue(release.complete(metadata, False))

@@ -89,6 +89,92 @@ def guard_windows_tests(root):
                          '\t\tt.Skip("requires Windows deny-delete file sharing")\n\t}\n')
 
 
+def patch_license_messages(locales, *, has_insights):
+    """Keep the fork's text in the existing, lazily loaded locale files."""
+    messages = json.loads(Path(__file__).with_name('license-messages.json').read_text(encoding='utf-8'))
+    if not (locales / 'en_US.json').is_file():
+        raise ValueError('Missing English license messages')
+    for path in sorted(locales.glob('*.json')):
+        raw = path.read_bytes()
+        data = json.loads(raw)
+        text = messages.get(path.stem, messages['en_US'])
+        data['useravatar']['authorization']['trial'] = text['trial']
+        if has_insights:
+            # Some upstream locales only translate the badge. Supply the
+            # fork's messages without replacing unrelated fallback strings.
+            notices = data.setdefault('troubleshoot', {}).setdefault('license', {})
+            if path.stem == 'en_US' and not {'title', 'body', 'banner'} <= notices.get('trial', {}).keys():
+                raise ValueError('Upstream trial message layout changed')
+            trial_title = '{{channel}} · ' + text['trial']
+            notices['trial'] = {
+                'title': trial_title,
+                'banner': text['install'],
+                'body': text['install'] + ' ' + text['full'],
+            }
+            notices['none'] = {'title': text['missing'], 'banner': text['claim'], 'body': text['claim']}
+            notices.setdefault('signed_out', {})['banner'] = text['sign_in']
+            # A Store status describes the account. It does not predict the
+            # result of a Windows Preview install.
+            notices['release_only'] = {'title': text['preview'], 'banner': text['separate'], 'body': text['separate']}
+            notices.setdefault('preview_only', {}).update(banner=text['claim'], body=text['claim'] + ' ' + text['full'])
+            checks = data.setdefault('diagnostics', {}).setdefault('check', {})
+            checks.setdefault('license', {})['channel_trial'] = trial_title + '. ' + text['install']
+            checks.setdefault('account', {})['signed_out'] = text['sign_in']
+        ending = '\r\n' if b'\r\n' in raw else '\n'
+        formatted = json.dumps(data, ensure_ascii=False, indent=2) + '\n'
+        path.write_bytes(formatted.replace('\n', ending).encode('utf-8'))
+
+
+def patch_license_ui(root):
+    """Keep the account popover, Download banner and diagnostics in sync."""
+    helper = 'frontend/src/utils/troubleshoot.ts'
+    avatar = 'frontend/src/components/UserAvatar.tsx'
+    download = 'frontend/src/pages/DownloadPage.tsx'
+    has_insights = (root / helper).is_file()
+    patch_license_messages(root / 'frontend/src/assets/locales', has_insights=has_insights)
+    if not has_insights:
+        return  # Older builds only have the license badges.
+    replace_once(root, helper,
+                 '  const denied = (s: LicenseState) => s === "not_entitled" || s === "trial";',
+                 '  const denied = (s: LicenseState) => s === "not_entitled";')
+    replace_once(root, helper, '    if (owned(release) || owned(preview)) return "partial_error";',
+                 '    if (owned(release) || owned(preview) || release === "trial" || preview === "trial") return "partial_error";')
+    replace_once(root, helper, '// licenseInsight explains a combination of Release and Preview license',
+                 'export const trialChannels = (release: LicenseState, preview: LicenseState) =>\n'
+                 '  [release === "trial" && "Release", preview === "trial" && "Preview"].filter(Boolean).join(" / ");\n\n'
+                 '// licenseInsight explains a combination of Release and Preview license')
+    replace_once(root, download, 'import { licenseInsight }', 'import { licenseInsight, trialChannels }')
+    replace_once(root, avatar, 'import { faqUrl, licenseInsight,', 'import { faqUrl, licenseInsight, trialChannels,')
+    for component, states in ((avatar, 'releaseState, previewState'), (download, 'license.release, license.preview')):
+        replace_once(root, component, 't(`troubleshoot.license.${insight}.title`)',
+                     't(`troubleshoot.license.${insight}.title`, { channel: trialChannels(' + states + ') })')
+    replace_once(root, download, '        {!signedOut && (', '        {!signedOut && insight !== "trial" && (')
+    replace_once(root, avatar, '  FaQuestionCircle,', '  FaQuestionCircle,\n  FaInfoCircle,')
+    replace_once(root, avatar, 'state === "error" ? FaExclamationCircle : FaQuestionCircle;',
+                 'state === "trial" ? FaInfoCircle : state === "error" ? FaExclamationCircle : FaQuestionCircle;')
+    replace_once(root, avatar, 'state === "trial" || state === "not_entitled" ? "text-warning"',
+                 'state === "trial" ? "text-accent" : state === "not_entitled" ? "text-warning"')
+    replace_once(root, avatar, 'faqUrl(LICENSE_FAQ[insight] ?? "license_not_entitled", i18n.language)',
+                 '["trial", "none", "preview_only"].includes(insight)\n'
+                 '                        ? "https://github.com/IncrediblePie/LeviVanced#using-the-minecraft-for-windows-trial"\n'
+                 '                        : faqUrl(LICENSE_FAQ[insight] ?? "license_not_entitled", i18n.language)')
+    # A trial is an informational result for its own channel. Retain warnings
+    # for other channels and the original states in the diagnostic report.
+    replace_once(root, 'internal/diagnose/checks.go', '\t\tcase "trial", "not_entitled":',
+                 '\t\tcase "trial":\n\t\t\tstatuses = append(statuses, StatusInfo)\n\t\tcase "not_entitled":')
+    replace_once(root, 'frontend/src/utils/diagnostics.ts', 'preview !== "authorized" && release === "authorized"',
+                 'preview === "not_entitled" && (release === "authorized" || release === "trial")')
+    replace_once(root, 'frontend/scripts/troubleshoot.test.mjs',
+                 '  assert.equal(tr.licenseInsight("authorized", "trial"), "release_only");',
+                 '  assert.equal(tr.licenseInsight("authorized", "trial"), "trial");\n'
+                 '  assert.equal(tr.licenseInsight("trial", "authorized"), "trial");\n'
+                 '  assert.equal(tr.licenseInsight("trial", "error"), "partial_error");\n'
+                 '  assert.equal(tr.licenseInsight("trial", "trial"), "trial");\n'
+                 '  assert.equal(tr.trialChannels("trial", "not_entitled"), "Release");\n'
+                 '  assert.equal(tr.trialChannels("authorized", "trial"), "Preview");\n'
+                 '  assert.equal(tr.trialChannels("trial", "trial"), "Release / Preview");')
+
+
 def apply(root, overlay, prerelease):
     core = overlay / "internal/legacyextractor/launcher_core.dll"
     if hashlib.sha256(core.read_bytes()).hexdigest() != "f557c21c08cd89c58bb6d47dd87d27402d4043ad8741b30fc5df91f796ff89aa":
@@ -165,6 +251,7 @@ def apply(root, overlay, prerelease):
     config.write_text(text, encoding="utf-8")
     write_windows_resources(root, version[1])
     guard_windows_tests(root)
+    patch_license_ui(root)
     copy_reviewed(overlay, root, modern_events=True)
     copy_reviewed(Path(__file__).parent / "overlay-modern", root)
     mod = root / "go.mod"

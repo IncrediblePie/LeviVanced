@@ -146,6 +146,9 @@ try {
     Invoke-Checked $npmExe @("run", "build") (Join-Path $repoRoot "frontend")
 
     if (-not $SkipTests) {
+        if (Test-Path (Join-Path $repoRoot 'frontend/scripts/troubleshoot.test.mjs')) {
+            Invoke-Checked $nodeExe @('--test', 'scripts/troubleshoot.test.mjs') (Join-Path $repoRoot 'frontend')
+        }
         $testArgs = @("test", "-count=1", "-tags", "allowtrialinstall")
         if (-not (Test-Path (Join-Path $repoRoot 'build/native/macos.py'))) {
             # Retain the user-approved exclusions only for the old v1.1 layout.

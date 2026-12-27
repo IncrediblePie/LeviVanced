@@ -1,0 +1,192 @@
+{
+  "en_US": {
+    "trial": "Trial",
+    "install": "You can install the trial with LeviVanced. Minecraft’s trial limits still apply.",
+    "full": "If you bought the game with another Microsoft account, switch to it and refresh your licenses.",
+    "missing": "No Minecraft license detected",
+    "claim": "If eligible, claim the free trial of Minecraft for Windows in the Xbox app on Windows. Then refresh your licenses here with the same account.",
+    "sign_in": "Sign in with the Microsoft account that owns Minecraft for Windows or has claimed its free trial.",
+    "preview": "No Preview license detected",
+    "separate": "Your Release license is active. Microsoft checks Preview separately."
+  },
+  "hi_IN": {
+    "trial": "ट्रायल",
+    "install": "आप LeviVanced से ट्रायल इंस्टॉल कर सकते हैं। Minecraft के ट्रायल की सीमाएँ लागू रहेंगी।",
+    "full": "अगर आपने किसी दूसरे Microsoft खाते से गेम खरीदा है, तो उस खाते पर स्विच करके लाइसेंस रीफ़्रेश करें।",
+    "missing": "Minecraft का लाइसेंस नहीं मिला",
+    "claim": "अगर आप पात्र हैं, तो Windows पर Xbox ऐप में Minecraft for Windows का मुफ़्त ट्रायल लें। फिर उसी खाते से यहाँ लाइसेंस रीफ़्रेश करें।",
+    "sign_in": "उस Microsoft खाते से साइन इन करें जिससे आपने Minecraft for Windows खरीदा है या उसका मुफ़्त ट्रायल लिया है।",
+    "preview": "Preview का लाइसेंस नहीं मिला",
+    "separate": "आपका Release लाइसेंस सक्रिय है। Microsoft, Preview का लाइसेंस अलग से जाँचता है।"
+  },
+  "zh_CN": {
+    "trial": "试用版",
+    "install": "你可以使用 LeviVanced 安装试用版。Minecraft 的试用限制仍然有效。",
+    "full": "如果你用其他 Microsoft 账户购买了游戏，请切换到该账户并刷新许可证。",
+    "missing": "未检测到 Minecraft 许可证",
+    "claim": "如果符合条件，请在 Windows 上的 Xbox 应用中领取 Minecraft for Windows 免费试用版，然后用同一账户在此刷新许可证。",
+    "sign_in": "请登录已购买 Minecraft for Windows 或领取免费试用版的 Microsoft 账户。",
+    "preview": "未检测到预览版许可证",
+    "separate": "正式版许可证有效。Microsoft 会单独检查预览版许可证。"
+  },
+  "zh_HK": {
+    "trial": "試用版",
+    "install": "你可以使用 LeviVanced 安裝試用版。Minecraft 的試用限制仍然適用。",
+    "full": "如果你用其他 Microsoft 帳戶購買了遊戲，請切換至該帳戶並重新整理授權。",
+    "missing": "未偵測到 Minecraft 授權",
+    "claim": "如符合資格，請在 Windows 上的 Xbox 應用程式領取 Minecraft for Windows 免費試用版，然後用同一帳戶在此重新整理授權。",
+    "sign_in": "請登入已購買 Minecraft for Windows 或領取免費試用版的 Microsoft 帳戶。",
+    "preview": "未偵測到預覽版授權",
+    "separate": "正式版授權有效。Microsoft 會另行檢查預覽版授權。"
+  },
+  "ar_SA": {
+    "trial": "نسخة تجريبية",
+    "install": "يمكنك تثبيت النسخة التجريبية باستخدام LeviVanced. تظل قيود النسخة التجريبية من Minecraft سارية.",
+    "full": "إذا اشتريت اللعبة بحساب Microsoft آخر، فانتقل إليه وحدّث التراخيص.",
+    "missing": "لم يُعثر على ترخيص Minecraft",
+    "claim": "إذا كنت مؤهلاً، احصل على التجربة المجانية للعبة Minecraft for Windows من تطبيق Xbox على Windows. ثم حدّث التراخيص هنا بالحساب نفسه.",
+    "sign_in": "سجّل الدخول بحساب Microsoft الذي يملك Minecraft for Windows أو حصل على التجربة المجانية.",
+    "preview": "لم يُعثر على ترخيص Preview",
+    "separate": "ترخيص Release نشط. تتحقق Microsoft من ترخيص Preview بشكل منفصل."
+  },
+  "bn_BD": {
+    "trial": "ট্রায়াল",
+    "install": "LeviVanced দিয়ে ট্রায়াল ইনস্টল করতে পারবেন। Minecraft-এর ট্রায়ালের সীমাবদ্ধতা বজায় থাকবে।",
+    "full": "অন্য Microsoft অ্যাকাউন্ট দিয়ে গেমটি কিনে থাকলে সেই অ্যাকাউন্টে গিয়ে লাইসেন্স রিফ্রেশ করুন।",
+    "missing": "Minecraft লাইসেন্স পাওয়া যায়নি",
+    "claim": "যোগ্য হলে Windows-এর Xbox অ্যাপ থেকে Minecraft for Windows-এর ফ্রি ট্রায়াল নিন। তারপর একই অ্যাকাউন্ট দিয়ে এখানে লাইসেন্স রিফ্রেশ করুন।",
+    "sign_in": "যে Microsoft অ্যাকাউন্ট দিয়ে Minecraft for Windows কিনেছেন বা ফ্রি ট্রায়াল নিয়েছেন তা দিয়ে সাইন ইন করুন।",
+    "preview": "Preview লাইসেন্স পাওয়া যায়নি",
+    "separate": "আপনার Release লাইসেন্স সক্রিয়। Microsoft আলাদাভাবে Preview লাইসেন্স যাচাই করে।"
+  },
+  "id_ID": {
+    "trial": "Uji coba",
+    "install": "Anda bisa memasang versi uji coba dengan LeviVanced. Batasan uji coba Minecraft tetap berlaku.",
+    "full": "Jika Anda membeli game dengan akun Microsoft lain, beralihlah ke akun tersebut dan segarkan lisensi.",
+    "missing": "Lisensi Minecraft tidak terdeteksi",
+    "claim": "Jika memenuhi syarat, klaim uji coba gratis Minecraft for Windows di aplikasi Xbox di Windows. Lalu segarkan lisensi di sini dengan akun yang sama.",
+    "sign_in": "Masuk dengan akun Microsoft yang memiliki Minecraft for Windows atau telah mengklaim uji coba gratisnya.",
+    "preview": "Lisensi Preview tidak terdeteksi",
+    "separate": "Lisensi Release Anda aktif. Microsoft memeriksa lisensi Preview secara terpisah."
+  },
+  "th_TH": {
+    "trial": "รุ่นทดลอง",
+    "install": "คุณติดตั้งรุ่นทดลองผ่าน LeviVanced ได้ โดยยังมีข้อจำกัดของ Minecraft รุ่นทดลองอยู่",
+    "full": "หากซื้อเกมด้วยบัญชี Microsoft อื่น ให้สลับไปใช้บัญชีนั้นแล้วรีเฟรชสิทธิ์การใช้งาน",
+    "missing": "ไม่พบสิทธิ์การใช้งาน Minecraft",
+    "claim": "หากมีสิทธิ์ ให้รับ Minecraft for Windows รุ่นทดลองใช้ฟรีในแอป Xbox บน Windows แล้วรีเฟรชสิทธิ์ที่นี่ด้วยบัญชีเดียวกัน",
+    "sign_in": "ลงชื่อเข้าใช้ด้วยบัญชี Microsoft ที่เป็นเจ้าของ Minecraft for Windows หรือรับรุ่นทดลองใช้ฟรีแล้ว",
+    "preview": "ไม่พบสิทธิ์การใช้งาน Preview",
+    "separate": "สิทธิ์ Release ของคุณใช้งานได้ Microsoft ตรวจสอบสิทธิ์ Preview แยกต่างหาก"
+  },
+  "tr_TR": {
+    "trial": "Deneme",
+    "install": "Deneme sürümünü LeviVanced ile yükleyebilirsiniz. Minecraft’ın deneme sınırları geçerlidir.",
+    "full": "Oyunu başka bir Microsoft hesabıyla satın aldıysanız o hesaba geçip lisansları yenileyin.",
+    "missing": "Minecraft lisansı bulunamadı",
+    "claim": "Uygunsanız Windows’taki Xbox uygulamasından Minecraft for Windows’un ücretsiz deneme sürümünü edinin. Ardından aynı hesapla burada lisansları yenileyin.",
+    "sign_in": "Minecraft for Windows’u satın aldığınız veya ücretsiz deneme sürümünü edindiğiniz Microsoft hesabıyla oturum açın.",
+    "preview": "Preview lisansı bulunamadı",
+    "separate": "Release lisansınız etkin. Microsoft, Preview lisansını ayrıca kontrol eder."
+  },
+  "vi_VN": {
+    "trial": "Dùng thử",
+    "install": "Bạn có thể cài bản dùng thử bằng LeviVanced. Các giới hạn dùng thử của Minecraft vẫn áp dụng.",
+    "full": "Nếu bạn đã mua trò chơi bằng tài khoản Microsoft khác, hãy chuyển sang tài khoản đó và làm mới giấy phép.",
+    "missing": "Không tìm thấy giấy phép Minecraft",
+    "claim": "Nếu đủ điều kiện, hãy nhận bản dùng thử miễn phí của Minecraft for Windows trong ứng dụng Xbox trên Windows. Sau đó dùng cùng tài khoản để làm mới giấy phép tại đây.",
+    "sign_in": "Đăng nhập bằng tài khoản Microsoft đã mua Minecraft for Windows hoặc đã nhận bản dùng thử miễn phí.",
+    "preview": "Không tìm thấy giấy phép Preview",
+    "separate": "Giấy phép Release của bạn đang hoạt động. Microsoft kiểm tra giấy phép Preview riêng."
+  },
+  "de_DE": {
+    "trial": "Testversion",
+    "install": "Mit LeviVanced kannst du die Testversion installieren. Die Testbeschränkungen von Minecraft gelten weiterhin.",
+    "full": "Wenn du das Spiel mit einem anderen Microsoft-Konto gekauft hast, wechsle zu diesem Konto und aktualisiere die Lizenzen.",
+    "missing": "Keine Minecraft-Lizenz gefunden",
+    "claim": "Falls verfügbar, hol dir die kostenlose Testversion von Minecraft for Windows in der Xbox-App unter Windows. Aktualisiere dann hier mit demselben Konto die Lizenzen.",
+    "sign_in": "Melde dich mit dem Microsoft-Konto an, mit dem du Minecraft for Windows gekauft oder die Testversion angefordert hast.",
+    "preview": "Keine Preview-Lizenz gefunden",
+    "separate": "Deine Release-Lizenz ist aktiv. Microsoft prüft Preview separat."
+  },
+  "es_ES": {
+    "trial": "Prueba",
+    "install": "Puedes instalar la versión de prueba con LeviVanced. Se mantienen los límites de la prueba de Minecraft.",
+    "full": "Si compraste el juego con otra cuenta de Microsoft, cambia a esa cuenta y actualiza las licencias.",
+    "missing": "No se detectó ninguna licencia de Minecraft",
+    "claim": "Si cumples los requisitos, obtén la prueba gratuita de Minecraft for Windows en la aplicación Xbox de Windows. Después actualiza las licencias aquí con la misma cuenta.",
+    "sign_in": "Inicia sesión con la cuenta de Microsoft con la que compraste Minecraft for Windows u obtuviste la prueba gratuita.",
+    "preview": "No se detectó ninguna licencia de Preview",
+    "separate": "Tu licencia de Release está activa. Microsoft comprueba Preview por separado."
+  },
+  "fr_FR": {
+    "trial": "Essai",
+    "install": "LeviVanced permet d’installer la version d’essai. Les limites de l’essai de Minecraft restent en vigueur.",
+    "full": "Si vous avez acheté le jeu avec un autre compte Microsoft, utilisez ce compte et actualisez les licences.",
+    "missing": "Aucune licence Minecraft détectée",
+    "claim": "Si vous y avez droit, obtenez l’essai gratuit de Minecraft for Windows dans l’application Xbox sur Windows. Actualisez ensuite les licences ici avec le même compte.",
+    "sign_in": "Connectez-vous avec le compte Microsoft utilisé pour acheter Minecraft for Windows ou obtenir l’essai gratuit.",
+    "preview": "Aucune licence Preview détectée",
+    "separate": "Votre licence Release est active. Microsoft vérifie Preview séparément."
+  },
+  "it_IT": {
+    "trial": "Prova",
+    "install": "Puoi installare la versione di prova con LeviVanced. Restano validi i limiti della prova di Minecraft.",
+    "full": "Se hai acquistato il gioco con un altro account Microsoft, passa a quell’account e aggiorna le licenze.",
+    "missing": "Nessuna licenza di Minecraft rilevata",
+    "claim": "Se ne hai diritto, ottieni la prova gratuita di Minecraft for Windows nell’app Xbox su Windows. Poi aggiorna le licenze qui con lo stesso account.",
+    "sign_in": "Accedi con l’account Microsoft con cui hai acquistato Minecraft for Windows o ottenuto la prova gratuita.",
+    "preview": "Nessuna licenza Preview rilevata",
+    "separate": "La licenza Release è attiva. Microsoft verifica Preview separatamente."
+  },
+  "ja_JP": {
+    "trial": "体験版",
+    "install": "LeviVanced で体験版をインストールできます。Minecraft の体験版の制限は引き続き適用されます。",
+    "full": "別の Microsoft アカウントで購入した場合は、そのアカウントに切り替えてライセンスを更新してください。",
+    "missing": "Minecraft のライセンスが見つかりません",
+    "claim": "対象の方は Windows の Xbox アプリで Minecraft for Windows の無料体験版を入手し、同じアカウントでここからライセンスを更新してください。",
+    "sign_in": "Minecraft for Windows を購入したか、無料体験版を入手した Microsoft アカウントでサインインしてください。",
+    "preview": "Preview のライセンスが見つかりません",
+    "separate": "Release のライセンスは有効です。Microsoft は Preview のライセンスを個別に確認します。"
+  },
+  "ko_KR": {
+    "trial": "체험판",
+    "install": "LeviVanced로 체험판을 설치할 수 있습니다. Minecraft 체험판의 제한은 그대로 적용됩니다.",
+    "full": "다른 Microsoft 계정으로 게임을 구매했다면 해당 계정으로 전환한 후 라이선스를 새로 고치세요.",
+    "missing": "Minecraft 라이선스를 찾을 수 없음",
+    "claim": "대상자라면 Windows용 Xbox 앱에서 Minecraft for Windows 무료 체험판을 받은 후 같은 계정으로 여기에서 라이선스를 새로 고치세요.",
+    "sign_in": "Minecraft for Windows를 구매했거나 무료 체험판을 받은 Microsoft 계정으로 로그인하세요.",
+    "preview": "Preview 라이선스를 찾을 수 없음",
+    "separate": "Release 라이선스가 활성화되어 있습니다. Microsoft는 Preview 라이선스를 별도로 확인합니다."
+  },
+  "pl_PL": {
+    "trial": "Wersja próbna",
+    "install": "LeviVanced pozwala zainstalować wersję próbną. Nadal obowiązują ograniczenia wersji próbnej Minecrafta.",
+    "full": "Jeśli grę kupiono na innym koncie Microsoft, przełącz się na nie i odśwież licencje.",
+    "missing": "Nie wykryto licencji Minecrafta",
+    "claim": "Jeśli oferta jest dostępna, odbierz bezpłatną wersję próbną Minecraft for Windows w aplikacji Xbox w systemie Windows. Następnie odśwież tutaj licencje na tym samym koncie.",
+    "sign_in": "Zaloguj się na konto Microsoft, na którym kupiono Minecraft for Windows lub odebrano bezpłatną wersję próbną.",
+    "preview": "Nie wykryto licencji Preview",
+    "separate": "Licencja Release jest aktywna. Microsoft sprawdza licencję Preview osobno."
+  },
+  "pt_PT": {
+    "trial": "Avaliação",
+    "install": "Podes instalar a versão de avaliação com o LeviVanced. Os limites da avaliação do Minecraft mantêm-se.",
+    "full": "Se compraste o jogo com outra conta Microsoft, muda para essa conta e atualiza as licenças.",
+    "missing": "Não foi detetada uma licença do Minecraft",
+    "claim": "Se fores elegível, obtém a avaliação gratuita do Minecraft for Windows na aplicação Xbox no Windows. Depois atualiza as licenças aqui com a mesma conta.",
+    "sign_in": "Inicia sessão com a conta Microsoft que usaste para comprar o Minecraft for Windows ou obter a avaliação gratuita.",
+    "preview": "Não foi detetada uma licença Preview",
+    "separate": "A tua licença Release está ativa. A Microsoft verifica a licença Preview em separado."
+  },
+  "ru_RU": {
+    "trial": "Пробная версия",
+    "install": "В LeviVanced можно установить пробную версию. Ограничения пробной версии Minecraft сохраняются.",
+    "full": "Если вы купили игру с другой учётной записью Microsoft, переключитесь на неё и обновите лицензии.",
+    "missing": "Лицензия Minecraft не найдена",
+    "claim": "Если вам доступна бесплатная пробная версия Minecraft for Windows, получите её в приложении Xbox на Windows. Затем обновите лицензии здесь с той же учётной записью.",
+    "sign_in": "Войдите в учётную запись Microsoft, с которой купили Minecraft for Windows или получили бесплатную пробную версию.",
+    "preview": "Лицензия Preview не найдена",
+    "separate": "Лицензия Release активна. Microsoft проверяет лицензию Preview отдельно."
+  }
+}
