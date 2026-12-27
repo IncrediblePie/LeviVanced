@@ -18,22 +18,20 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          ref: ${{ github.ref }}
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Prepare exact upstream release with LeviVanced patch
         shell: pwsh
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
-          IS_PRERELEASE: "true"
+          IS_PRERELEASE: ${{ contains(inputs.release_tag, '-') && 'true' || 'false' }}
           UPSTREAM_REPOSITORY: LiteLDev/LeviLauncher
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          RUNNER_TEMP: ${{ runner.temp }}
         run: python .github/automation/prepare-release.py
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -46,13 +44,13 @@ jobs:
       - name: Build and run quality gates
         shell: pwsh
         run: |
-          & ".\scripts\build-allow-trial-install.ps1" -OutputPath "bin\LeviVanced-India-Market-Test.exe"
+          & ".\scripts\build-allow-trial-install.ps1" -OutputPath "bin\LeviVanced-Windows-Test.exe"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Upload unpublished test executable
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: LeviVanced-India-Market-Test-${{ inputs.release_tag }}
-          path: bin/LeviVanced-India-Market-Test.exe
+          name: LeviVanced-Windows-Test-${{ inputs.release_tag }}
+          path: bin/LeviVanced-Windows-Test.exe
           if-no-files-found: error
           retention-days: 14
