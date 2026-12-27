@@ -17,6 +17,12 @@ LeviVanced is an unofficial custom build of [LeviLauncher](https://github.com/Li
 - Automatically mirrors each upstream release tag, changelog, and Preview/Latest status.
 - Publishes Windows portable/installer builds and an Apple Silicon macOS DMG when the upstream release supports macOS, under upstream-compatible asset names.
 
+## Using the Minecraft for Windows trial
+
+If you’re eligible for the trial, open the **Xbox app on Windows**, find **Minecraft for Windows**, and claim **Free Trial** with the Microsoft account you’ll use in LeviVanced. In LeviVanced, select that account, open **Game licenses**, and choose **Refresh** before installing a Release version.
+
+Signing in alone doesn’t claim the trial. If you see `ERR_LICENSE_NOT_ENTITLED`, check that the same account has claimed the trial or owns the game. Microsoft determines trial eligibility and availability.
+
 ## Validation and limitations
 
 - **Native Release path:** Microsoft account authorization, entitlement response, application-device binding, content-key unwrap authentication, package KeyID matching, and package hash-tree/metadata integrity checks remain enabled.
