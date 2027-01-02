@@ -1,0 +1,761 @@
+import { PagePagination } from "@/components/PagePagination";
+import {
+  Button,
+  Card,
+  Chip,
+  InputGroup,
+  Label,
+  ListBox,
+  Select,
+  TextField,
+} from "@heroui/react";
+
+import React, { useEffect, useState, useMemo } from "react";
+
+import { PageHeader } from "@/components/PageHeader";
+import { Browser } from "@wailsio/runtime";
+import { ResourceIcon } from "@/components/resource/ResourceIcon";
+import {
+  RESOURCE_TAG_CHIP_CLASS,
+  ResourceListCard,
+  ResourceListSkeleton,
+} from "@/components/resource/ResourceListCard";
+import { useTranslation } from "react-i18next";
+import { PageContainer } from "@/components/PageContainer";
+import { LAYOUT } from "@/constants/layout";
+import { COMPONENT_STYLES } from "@/constants/componentStyles";
+import { routeTo } from "@/constants/routes";
+import { cn } from "@/utils/cn";
+import { marketStats } from "@/components/resource/ResourceItemCard";
+import {
+  GetCurseForgeGameVersions,
+  SearchCurseForgeMods,
+  GetCurseForgeCategories,
+} from "bindings/github.com/liteldev/LeviLauncher/internal/app/minecraft";
+import { useCurseForge } from "@/utils/CurseForgeContext";
+import { LuSearch } from "react-icons/lu";
+import { motion } from "framer-motion";
+
+import { AdaptiveSelectPopover } from "@/components/AdaptivePopover";
+import {
+  CURSEFORGE_JAVA_GAME_ID,
+  CURSEFORGE_SHADERS_CLASS_ID,
+} from "@/utils/curseForgeShaders";
+const CURSEFORGE_GAME_ID = "78022";
+
+
+export const CurseForgePage: React.FC = () => {
+  const { t } = useTranslation();
+  const {
+    query,
+    setQuery,
+    mods,
+    setMods,
+    gameVersions,
+    setGameVersions,
+    selectedMinecraftVersion,
+    setSelectedMinecraftVersion,
+    allCategories,
+    setAllCategories,
+    selectedClass,
+    setSelectedClass,
+    selectedCategories,
+    setSelectedCategories,
+    currentPage,
+    setCurrentPage,
+    searchToken,
+    setSearchToken,
+    totalCount,
+    setTotalCount,
+    selectedSort,
+    setSelectedSort,
+    initialLoaded,
+    setInitialLoaded,
+    scrollPosition,
+    setScrollPosition,
+    hasSearched,
+    setHasSearched,
+  } = useCurseForge();
+
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const pageRootRef = React.useRef<HTMLDivElement>(null);
+  const scrollContainerRef = React.useRef<HTMLDivElement>(null);
+  const lastScrollTopRef = React.useRef(0);
+  const searchSeqRef = React.useRef(0);
+
+  // The shader class is of another game (Java Edition), shown last.
+  const isShaders = selectedClass === CURSEFORGE_SHADERS_CLASS_ID;
+  const classLabel = (c: { id: number; name: string }) =>
+    c.id === CURSEFORGE_SHADERS_CLASS_ID ? t("curseforge.shaders_class") : c.name;
+  const classes = useMemo(() => {
+    return allCategories
+      .filter((c) => c.isClass)
+      .sort(
+        (a, b) =>
+          Number(a.id === CURSEFORGE_SHADERS_CLASS_ID) -
+            Number(b.id === CURSEFORGE_SHADERS_CLASS_ID) ||
+          a.displayIndex - b.displayIndex,
+      )
+      .map((c) => ({ ...c, name: classLabel(c) }));
+  }, [allCategories, t]);
+
+  const categories = useMemo(() => {
+    if (!selectedClass) return [];
+    return allCategories
+      .filter((c) => c.classId === selectedClass && !c.isClass)
+      .sort((a, b) => a.displayIndex - b.displayIndex);
+  }, [allCategories, selectedClass]);
+  const pageSize = 20;
+
+  // CurseForge's sort fields, labelled in the UI language.
+  const sortOptions = [
+    { value: 1, label: t("curseforge.sort.featured") },
+    { value: 2, label: t("curseforge.sort.popularity") },
+    { value: 3, label: t("curseforge.sort.last_updated") },
+    { value: 10, label: t("curseforge.sort.creation_date") },
+    { value: 6, label: t("curseforge.sort.total_downloads") },
+  ];
+
+
+
+  useEffect(() => {
+    if (!initialLoaded) {
+      void loadInitialData();
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      setScrollPosition(getScrollTop());
+    };
+  }, []);
+
+  const collectScrollTargets = () => {
+    const seen = new Set<unknown>();
+    const targets: Array<Window | HTMLElement> = [];
+
+    const add = (target: Window | HTMLElement | null | undefined) => {
+      if (!target) return;
+      if (seen.has(target)) return;
+      seen.add(target);
+      targets.push(target);
+    };
+
+    add(window);
+    add((document.scrollingElement as HTMLElement) || document.documentElement);
+    add(document.body);
+
+    const walk = (seed: HTMLElement | null) => {
+      let el: HTMLElement | null = seed;
+      while (el) {
+        add(el);
+        el = el.parentElement;
+      }
+    };
+
+    walk(scrollContainerRef.current);
+    walk(pageRootRef.current);
+
+    return targets;
+  };
+
+  const getScrollTop = () => {
+    let best = 0;
+    for (const target of collectScrollTargets()) {
+      if (target === window) {
+        best = Math.max(best, window.scrollY || 0);
+        continue;
+      }
+      best = Math.max(best, (target as HTMLElement).scrollTop || 0);
+    }
+    return best;
+  };
+
+  const applyScrollTop = (y: number) => {
+    for (const target of collectScrollTargets()) {
+      if (target === window) {
+        window.scrollTo({ top: y, left: 0, behavior: "auto" });
+        continue;
+      }
+      (target as HTMLElement).scrollTop = y;
+    }
+  };
+
+  useEffect(() => {
+    const handler = () => {
+      lastScrollTopRef.current = getScrollTop();
+    };
+    document.addEventListener("scroll", handler, true);
+    return () => {
+      document.removeEventListener("scroll", handler, true);
+    };
+  }, []);
+
+  const prevDepsRef = React.useRef<{
+    selectedMinecraftVersion: string;
+    selectedClass: number;
+    selectedCategories: number[];
+    selectedSort: number;
+    currentPage: number;
+    searchToken: number;
+  } | null>(null);
+  const restoredRef = React.useRef(false);
+  const saveScrollPosition = () => {
+    const y = getScrollTop();
+    lastScrollTopRef.current = y;
+    setScrollPosition(y);
+  };
+
+  useEffect(() => {
+    if (!initialLoaded) return;
+
+    const currentDeps = {
+      selectedMinecraftVersion,
+      selectedClass,
+      selectedCategories,
+      selectedSort,
+      currentPage,
+      searchToken,
+    };
+
+    const prevDeps = prevDepsRef.current;
+    const depsChanged =
+      !prevDeps ||
+      prevDeps.selectedMinecraftVersion !==
+        currentDeps.selectedMinecraftVersion ||
+      prevDeps.selectedClass !== currentDeps.selectedClass ||
+      prevDeps.selectedSort !== currentDeps.selectedSort ||
+      prevDeps.currentPage !== currentDeps.currentPage ||
+      prevDeps.searchToken !== currentDeps.searchToken ||
+      JSON.stringify(prevDeps.selectedCategories) !==
+        JSON.stringify(currentDeps.selectedCategories);
+
+    prevDepsRef.current = currentDeps;
+
+    const resetScroll = () => {
+      for (const target of collectScrollTargets()) {
+        if (target === window) {
+          window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+          continue;
+        }
+        if (target instanceof HTMLElement) {
+          target.scrollTop = 0;
+          target.scrollLeft = 0;
+        }
+      }
+    };
+
+    const scheduleScrollReset = () => {
+      resetScroll();
+      const raf = requestAnimationFrame(resetScroll);
+      const t0 = window.setTimeout(resetScroll, 0);
+      const t1 = window.setTimeout(resetScroll, 120);
+      return () => {
+        cancelAnimationFrame(raf);
+        clearTimeout(t0);
+        clearTimeout(t1);
+      };
+    };
+
+    if (hasSearched && (!depsChanged || prevDeps === null)) {
+      if (!restoredRef.current) {
+        applyScrollTop(scrollPosition);
+        const raf = requestAnimationFrame(() => applyScrollTop(scrollPosition));
+        const t0 = window.setTimeout(() => applyScrollTop(scrollPosition), 0);
+        const t1 = window.setTimeout(() => applyScrollTop(scrollPosition), 120);
+        lastScrollTopRef.current = scrollPosition;
+        restoredRef.current = true;
+        return () => {
+          cancelAnimationFrame(raf);
+          clearTimeout(t0);
+          clearTimeout(t1);
+        };
+      }
+      return;
+    }
+
+    const cleanup = scheduleScrollReset();
+    const timer = setTimeout(() => {
+      void searchMods().finally(() => {
+        scheduleScrollReset();
+      });
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      cleanup();
+    };
+  }, [
+    initialLoaded,
+    selectedMinecraftVersion,
+    selectedClass,
+    selectedCategories,
+    selectedSort,
+    currentPage,
+    searchToken,
+  ]);
+
+  const loadInitialData = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const [versions, cats, shaderCats] = await Promise.all([
+        GetCurseForgeGameVersions(CURSEFORGE_GAME_ID),
+        GetCurseForgeCategories(CURSEFORGE_GAME_ID),
+        // The shader class and its categories; the market works without them.
+        GetCurseForgeCategories(CURSEFORGE_JAVA_GAME_ID).catch((e) => {
+          console.warn("Failed to load the shader categories", e);
+          return [];
+        }),
+      ]);
+
+      if (versions && versions.length > 0) {
+        setGameVersions(versions);
+      }
+
+      if (cats && cats.length > 0) {
+        setAllCategories([
+          ...cats,
+          ...(shaderCats || []).filter(
+            (c) =>
+              c.id === CURSEFORGE_SHADERS_CLASS_ID ||
+              c.classId === CURSEFORGE_SHADERS_CLASS_ID,
+          ),
+        ]);
+        setSelectedClass(0);
+      }
+    } catch (error) {
+      console.error("Failed to load initial data:", error);
+      setError(t("curseforge.load_error"));
+    } finally {
+      setLoading(false);
+      setInitialLoaded(true);
+    }
+  };
+
+  const searchMods = async () => {
+    const seq = ++searchSeqRef.current;
+    try {
+      setLoading(true);
+      setError(null);
+      const index = (currentPage - 1) * pageSize;
+      // Shader packs are of Java Edition, whose game versions are not the
+      // Bedrock ones selectable here.
+      const response = await SearchCurseForgeMods(
+        isShaders ? CURSEFORGE_JAVA_GAME_ID : CURSEFORGE_GAME_ID,
+        isShaders ? "" : selectedMinecraftVersion,
+        selectedClass,
+        selectedCategories,
+        query,
+        selectedSort,
+        0,
+        pageSize,
+        index,
+      );
+
+      if (seq !== searchSeqRef.current) return;
+      if (response?.data) {
+        setMods(response.data);
+        setTotalCount(response.pagination?.totalCount || 0);
+      } else {
+        setMods([]);
+        setTotalCount(0);
+      }
+      setHasSearched(true);
+    } catch (error) {
+      if (seq !== searchSeqRef.current) return;
+      console.error("Failed to search mods:", error);
+      setMods([]);
+      setTotalCount(0);
+      setError(t("curseforge.search_error"));
+    } finally {
+      if (seq !== searchSeqRef.current) return;
+      setLoading(false);
+    }
+  };
+
+  const handleSearch = () => {
+    setCurrentPage(1);
+    setSearchToken((v) => v + 1);
+  };
+
+  const handleKeyPress = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter") {
+      handleSearch();
+    }
+  };
+
+  const totalPages = Math.ceil(totalCount / pageSize);
+
+  return (
+    <PageContainer
+      ref={pageRootRef}
+      className={LAYOUT.CATALOG.PAGE}
+      animate={false}
+    >
+      <motion.div
+        data-material-motion
+        className="shrink-0"
+        data-testid="catalog-toolbar"
+        initial={{ opacity: 0, y: -20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4 }}
+      >
+        <Card className={cn("shrink-0", LAYOUT.GLASS_CARD.BASE)}>
+          <Card.Content className={LAYOUT.CATALOG.HEADER_BODY}>
+            <div className={LAYOUT.CATALOG.HEADER_ROW}>
+              <PageHeader className="shrink-0" title={t("curseforge.title")} />
+              <div className={LAYOUT.CATALOG.SEARCH_ROW}>
+                <TextField
+                  aria-label={t("curseforge.search_placeholder")}
+                  className={cn(
+                    "group",
+                    COMPONENT_STYLES.input.mainWrapper,
+                    "min-w-0 flex-[1_1_11rem]",
+                  )}
+                  value={query}
+                  onChange={setQuery}
+                >
+                  <InputGroup
+                    className={cn(
+                      COMPONENT_STYLES.input.inputWrapper,
+                      COMPONENT_STYLES.input.innerWrapper,
+                      "min-h-8 text-sm",
+                    )}
+                  >
+                    <InputGroup.Prefix>{<LuSearch />}</InputGroup.Prefix>
+                    <InputGroup.Input
+                      placeholder={t("curseforge.search_placeholder")}
+                      onKeyPress={handleKeyPress}
+                      className={COMPONENT_STYLES.input.input}
+                    />
+                  </InputGroup>
+                </TextField>
+                <Button
+                  onPress={handleSearch}
+                  size="sm"
+                  variant={"primary"}
+                  className={
+                    "bg-brand-500 hover:bg-brand-500 brand-primary-foreground font-bold shadow-lg shadow-brand-900/20"
+                  }
+                >
+                  {<LuSearch />}
+                  {t("curseforge.search")}
+                </Button>
+              </div>
+            </div>
+            <div data-testid="catalog-filters" className={LAYOUT.CATALOG.FILTERS}>
+              <Select
+                placeholder={t("curseforge.select_version")}
+                isDisabled={isShaders}
+                value={Array.from([selectedMinecraftVersion])[0] ?? null}
+                onChange={(keys) => {
+                  const value = keys as string;
+                  setSelectedMinecraftVersion(value || "");
+                  setCurrentPage(1);
+                }}
+              >
+                <Label>{t("curseforge.minecraft_version")}</Label>
+                <Select.Trigger
+                  className={cn(
+                    COMPONENT_STYLES.select.trigger,
+                    "min-h-8 text-sm",
+                  )}
+                >
+                  <Select.Value />
+                  <Select.Indicator />
+                </Select.Trigger>
+                <AdaptiveSelectPopover
+                  className={COMPONENT_STYLES.select.popoverContent}
+                >
+                  <ListBox
+                    items={[
+                      { key: "", label: t("curseforge.all_versions") },
+                      ...gameVersions.map((v) => ({
+                        key: v.name,
+                        label: v.name,
+                      })),
+                    ]}
+                    className={COMPONENT_STYLES.select.listbox}
+                  >
+                    {(item) => (
+                      <ListBox.Item
+                        key={item.key}
+                        id={item.key}
+                        textValue={item.label}
+                      >
+                        <Label>{item.label}</Label>
+                        <ListBox.ItemIndicator />
+                      </ListBox.Item>
+                    )}
+                  </ListBox>
+                </AdaptiveSelectPopover>
+              </Select>
+
+              <Select
+                placeholder={t("curseforge.select_class")}
+                value={
+                  Array.from(
+                    selectedClass !== undefined ? [String(selectedClass)] : [],
+                  )[0] ?? null
+                }
+                onChange={(keys) => {
+                  const value = keys as string;
+                  setSelectedClass(value ? parseInt(value) : 0);
+                  setSelectedCategories([]);
+                  setCurrentPage(1);
+                }}
+              >
+                <Label>{t("curseforge.class")}</Label>
+                <Select.Trigger
+                  className={cn(
+                    COMPONENT_STYLES.select.trigger,
+                    "min-h-8 text-sm",
+                  )}
+                >
+                  <Select.Value />
+                  <Select.Indicator />
+                </Select.Trigger>
+                <AdaptiveSelectPopover
+                  className={COMPONENT_STYLES.select.popoverContent}
+                >
+                  <ListBox
+                    items={[
+                      { name: t("curseforge.all_classes"), id: 0 },
+                      ...classes,
+                    ]}
+                    className={COMPONENT_STYLES.select.listbox}
+                  >
+                    {(item) => (
+                      <ListBox.Item
+                        key={String(item.id)}
+                        id={String(item.id)}
+                        textValue={item.name}
+                      >
+                        <Label>{item.name}</Label>
+                        <ListBox.ItemIndicator />
+                      </ListBox.Item>
+                    )}
+                  </ListBox>
+                </AdaptiveSelectPopover>
+              </Select>
+
+              <Select
+                placeholder={t("curseforge.select_category")}
+                isDisabled={!selectedClass}
+                selectionMode="multiple"
+                value={Array.from(selectedCategories.map(String))}
+                onChange={(keys) => {
+                  const values = keys
+                    .map((k) => parseInt(String(k)))
+                    .filter((n) => !isNaN(n));
+                  setSelectedCategories(values);
+                  setCurrentPage(1);
+                }}
+              >
+                <Label>{t("curseforge.category")}</Label>
+                <Select.Trigger
+                  className={cn(
+                    COMPONENT_STYLES.select.trigger,
+                    "min-h-8 text-sm",
+                  )}
+                >
+                  <Select.Value />
+                  <Select.Indicator />
+                </Select.Trigger>
+                <AdaptiveSelectPopover
+                  className={COMPONENT_STYLES.select.popoverContent}
+                >
+                  <ListBox className={COMPONENT_STYLES.select.listbox}>
+                    {categories.map((cat) => (
+                      <ListBox.Item
+                        key={String(cat.id)}
+                        id={String(cat.id)}
+                        textValue={cat.name}
+                      >
+                        <Label>{cat.name}</Label>
+                        <ListBox.ItemIndicator />
+                      </ListBox.Item>
+                    ))}
+                  </ListBox>
+                </AdaptiveSelectPopover>
+              </Select>
+
+              <Select
+                placeholder={t("curseforge.select_sort")}
+                value={
+                  Array.from(selectedSort ? [String(selectedSort)] : [])[0] ??
+                  null
+                }
+                onChange={(keys) => {
+                  const value = keys as string;
+                  setSelectedSort(parseInt(value));
+                  setCurrentPage(1);
+                }}
+              >
+                <Label>{t("curseforge.sort_by")}</Label>
+                <Select.Trigger
+                  className={cn(
+                    COMPONENT_STYLES.select.trigger,
+                    "min-h-8 text-sm",
+                  )}
+                >
+                  <Select.Value />
+                  <Select.Indicator />
+                </Select.Trigger>
+                <AdaptiveSelectPopover
+                  className={COMPONENT_STYLES.select.popoverContent}
+                >
+                  <ListBox
+                    items={sortOptions}
+                    className={COMPONENT_STYLES.select.listbox}
+                  >
+                    {(opt) => (
+                      <ListBox.Item
+                        key={String(opt.value)}
+                        id={String(opt.value)}
+                        textValue={opt.label}
+                      >
+                        <Label>{opt.label}</Label>
+                        <ListBox.ItemIndicator />
+                      </ListBox.Item>
+                    )}
+                  </ListBox>
+                </AdaptiveSelectPopover>
+              </Select>
+            </div>
+          </Card.Content>
+        </Card>
+      </motion.div>
+
+      <motion.div
+        data-material-motion
+        className="flex-1 min-h-0 flex flex-col [@media(max-height:560px)]:flex-none"
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4, delay: 0.1 }}
+      >
+        <Card className={cn(LAYOUT.CATALOG.RESULTS_CARD, LAYOUT.GLASS_CARD.BASE)}>
+          <Card.Content className={LAYOUT.CATALOG.RESULTS_BODY}>
+            <div
+              ref={scrollContainerRef}
+              onScroll={() => {
+                lastScrollTopRef.current = getScrollTop();
+              }}
+              data-testid="catalog-results"
+              className={LAYOUT.CATALOG.RESULTS_SCROLL}
+            >
+              {error ? (
+                <div className="flex flex-col items-center justify-center h-full gap-4 text-danger">
+                  <p>{error}</p>
+                  <Button
+                    onPress={() => {
+                      if (
+                        gameVersions.length === 0 &&
+                        allCategories.length === 0
+                      ) {
+                        void loadInitialData();
+                      } else {
+                        setSearchToken((v) => v + 1);
+                      }
+                    }}
+                    variant={"danger-soft"}
+                  >
+                    {t("common.retry")}
+                  </Button>
+                </div>
+              ) : loading || !hasSearched ? (
+                <div className="flex flex-col gap-3"><ResourceListSkeleton /></div>
+              ) : mods.length === 0 ? (
+                <div className="flex items-center justify-center h-full text-muted dark:text-zinc-400">
+                  <p>{t("catalog.no_results")}</p>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {mods.map((mod) => {
+                    const classCat = allCategories.find((c) => c.id === mod.classId);
+                    const author = mod.authors?.[0];
+                    return (
+                      <ResourceListCard
+                        key={mod.id}
+                        to={routeTo.curseForgeMod(mod.id)}
+                        onLinkClick={saveScrollPosition}
+                        ariaLabel={t("audit.mods.view_details", { name: mod.name })}
+                        icon={
+                          <ResourceIcon
+                            srcs={[mod.logo?.thumbnailUrl, mod.logo?.url]}
+                            alt={mod.name}
+                          />
+                        }
+                        title={mod.name}
+                        author={{
+                          label: t("curseforge.by_author", {
+                            author: author?.name || t("common.unknown"),
+                          }),
+                          title: author?.url || undefined,
+                          onOpen: author?.url
+                            ? () => void Browser.OpenURL(author.url)
+                            : undefined,
+                        }}
+                        description={mod.summary || t("catalog.no_description")}
+                        stats={marketStats(t, {
+                          downloads: mod.downloadCount,
+                          updated: mod.dateModified,
+                        })}
+                        tags={
+                          <div className="flex flex-wrap gap-1 mt-2">
+                            {classCat ? (
+                              <Chip
+                                key={`class-${classCat.id}`}
+                                size="sm"
+                                variant="soft"
+                                className={cn(
+                                  "rounded-sm",
+                                  "h-5 text-[10px] bg-accent/10 text-accent font-medium",
+                                )}
+                              >
+                                <Chip.Label>{classLabel(classCat)}</Chip.Label>
+                              </Chip>
+                            ) : null}
+                            {mod.categories
+                              ?.filter((cat) => cat.id !== mod.classId)
+                              .map((cat) => (
+                                <Chip
+                                  key={cat.id}
+                                  size="sm"
+                                  variant="soft"
+                                  className={cn("rounded-sm", RESOURCE_TAG_CHIP_CLASS)}
+                                >
+                                  <Chip.Label>{cat.name}</Chip.Label>
+                                </Chip>
+                              ))}
+                          </div>
+                        }
+                      />
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            {totalPages > 1 && (
+              <div data-testid="catalog-pagination" className={LAYOUT.CATALOG.FOOTER}>
+                <PagePagination
+                  className="gap-2"
+                  pageCount={totalPages}
+                  currentPage={currentPage}
+                  onPageChange={(page) => {
+                    setCurrentPage(page);
+                    setSearchToken((v) => v + 1);
+                  }}
+                  pageClassName="rounded-full"
+                />
+              </div>
+            )}
+          </Card.Content>
+        </Card>
+      </motion.div>
+    </PageContainer>
+  );
+};
+
+export default CurseForgePage;

@@ -1,0 +1,888 @@
+import DefaultAppIcon from "@/assets/images/appicon.png";
+import { listPlayers, resolveContentPath, isContentTransferTarget } from "@/utils/content";
+import { openDirectory } from "@/utils/explorer";
+import { ModalDescription, ModalProgress, ModalNotice } from "@/components/ModalPrimitives";
+import { PagePagination } from "@/components/PagePagination";
+import {
+  Button,
+  Card,
+  Dropdown,
+  InputGroup,
+  Label,
+  ListBox, Select,
+  Spinner,
+  TextField,
+  Tooltip,
+  toast,
+  useOverlayState
+} from "@heroui/react";
+
+import React, { useState, useEffect, useCallback } from "react";
+import {
+  RESOURCE_ACTION_BUTTON_CLASS,
+  ResourcePageHeader,
+  ResourceRefreshButton,
+  ResourceSearchInput,
+  ResourceSelectModeButton,
+  ResourceSortDropdown,
+} from "@/components/ResourcePageHeader";
+import { routeTo } from "@/constants/routes";
+
+import {
+  FaSortAmountDown,
+  FaSortAmountUp,
+  FaTrash,
+  FaFolderOpen,
+  FaSync,
+  FaBox,
+  FaArchive,
+  FaFilter,
+  FaUser,
+  FaClock,
+  FaEdit,
+  FaCheckSquare,
+  FaTimes,
+  FaHdd,
+  FaExchangeAlt,
+} from "react-icons/fa";
+import { useNavigate } from "react-router-dom";
+import {
+  ListDir,
+  GetWorldLevelName,
+  GetWorldIconDataUrl,
+  GetPathSize,
+  GetPathModTime,
+  BackupWorld,
+  BackupWorldWithVersion,
+} from "bindings/github.com/liteldev/LeviLauncher/internal/app/minecraft";
+import {
+  GetContentRoots,
+  DeleteWorld,
+  TransferWorldToVersion,
+} from "bindings/github.com/liteldev/LeviLauncher/internal/app/contentservice";
+import {
+  GetVersionLogoDataUrl,
+  ListVersionMetas,
+} from "bindings/github.com/liteldev/LeviLauncher/internal/app/versionservice";
+import { readCurrentVersionName } from "@/utils/currentVersion";
+import { useInstancePlayer } from "@/utils/InstancePlayerContext";
+import { deleteContentItems } from "@/utils/contentDeletion";
+import { DeleteConfirmModal } from "@/components/DeleteConfirmModal";
+import { UnifiedModal } from "@/components/UnifiedModal";
+import { ImportResultModal } from "@/components/ImportResultModal";
+import { useTranslation } from "react-i18next";
+import { getIntlLocale } from "@/utils/intlLocale";
+import { useFreshResourcePackages } from "@/utils/resourcePackages";
+import { ContentResourceCard } from "@/components/resource/ContentResourceCard";
+import DefaultWorldPreview from "@/assets/images/world-preview-default.jpg";
+import { PageContainer } from "@/components/PageContainer";
+import { LAYOUT } from "@/constants/layout";
+import { cn } from "@/utils/cn";
+import { COMPONENT_STYLES } from "@/constants/componentStyles";
+import { useScrollManager } from "@/hooks/useScrollManager";
+import { useSelectionMode } from "@/hooks/useSelectionMode";
+import { useContentSort } from "@/hooks/useContentSort";
+import { formatBytes } from "@/utils/formatting";
+import { compareVersions } from "@/utils/version";
+import { getPathBaseName } from "@/utils/fs";
+import { stripMcText } from "@/utils/mcformat";
+import { System } from "@wailsio/runtime";
+
+interface WorldInfo {
+  Path: string;
+  FolderName: string;
+  IconBase64: string;
+  Size: number;
+  LastModified: number;
+}
+
+type TransferTargetVersion = {
+  name: string;
+  gameVersion: string;
+  type: string;
+  icon?: string;
+};
+
+import { SelectionBar } from "@/components/SelectionBar";
+
+import { AdaptiveDropdownPopover, AdaptiveSelectPopover } from "@/components/AdaptivePopover";
+export default function WorldsListPage() {
+  const { refresh: refreshPackages } = useFreshResourcePackages();
+  const { t } = useTranslation();
+  const isMac = System.IsMac();
+  const navigate = useNavigate();
+  const {
+    currentVersionName, selectedPlayer, roots, playersLoading, playerLoadError, refreshPlayers,
+  } = useInstancePlayer();
+  const [worlds, setWorlds] = useState<WorldInfo[]>([]);
+  const worldsLoadGeneration = React.useRef(0);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [failedWorlds, setFailedWorlds] = useState<string[]>([]);
+
+  const [deletingOne, setDeletingOne] = useState<boolean>(false);
+  const [deletingMany, setDeletingMany] = useState<boolean>(false);
+
+  const [backingUp, setBackingUp] = useState("");
+  const [activeWorld, setActiveWorld] = useState<WorldInfo | null>(null);
+
+  const {
+    isOpen: delOpen,
+    open: delOnOpen,
+    close: delOnClose,
+    setOpen: delOnOpenChange,
+  } = useOverlayState();
+
+  const {
+    isOpen: delManyCfmOpen,
+    open: delManyCfmOnOpen,
+    setOpen: delManyCfmOnOpenChange,
+  } = useOverlayState();
+  const {
+    isOpen: transferTargetOpen,
+    open: transferTargetOnOpen,
+    close: transferTargetOnClose,
+  } = useOverlayState();
+  const {
+    isOpen: transferResultOpen,
+    open: transferResultOnOpen,
+    setOpen: transferResultOnOpenChange,
+  } = useOverlayState();
+
+  const [currentWorldsPath, setCurrentWorldsPath] = useState("");
+  const [transferring, setTransferring] = useState<boolean>(false);
+  const [currentTransferItem, setCurrentTransferItem] = useState<string>("");
+  const [transferTargets, setTransferTargets] = useState<
+    TransferTargetVersion[]
+  >([]);
+  const [selectedTransferTargets, setSelectedTransferTargets] = useState<
+    string[]
+  >([]);
+  const [transferResultSuccess, setTransferResultSuccess] = useState<string[]>(
+    [],
+  );
+  const [transferResultFailed, setTransferResultFailed] = useState<
+    Array<{ name: string; err: string }>
+  >([]);
+
+  const scrollRef = React.useRef<HTMLDivElement | null>(null);
+  const sort = useContentSort(
+    "content.worlds.sort",
+    worlds,
+    (w: WorldInfo) => stripMcText(w.FolderName),
+    (w: WorldInfo) => Number(w.LastModified || 0),
+  );
+  useScrollManager(scrollRef, [worlds], [sort.currentPage]);
+  const contentScope = JSON.stringify([currentVersionName, selectedPlayer]);
+  const contentScopeRef = React.useRef(contentScope);
+  contentScopeRef.current = contentScope;
+  const selection = useSelectionMode(sort.filtered, (w: WorldInfo) => w.Path, JSON.stringify([currentVersionName, selectedPlayer]), worlds);
+  React.useEffect(() => {
+    delOnOpenChange(false);
+    delManyCfmOnOpenChange(false);
+    setActiveWorld(null);
+  }, [currentVersionName, selectedPlayer]);
+
+  const refreshAll = useCallback(() => {
+    const generation = ++worldsLoadGeneration.current;
+    setLoading(true);
+    setLoadError("");
+    setFailedWorlds([]);
+
+    const fetchWorlds = async () => {
+      try {
+        const worldsPath = resolveContentPath(roots, "minecraftWorlds", selectedPlayer);
+        if (!worldsPath) {
+          setCurrentWorldsPath("");
+          setWorlds([]);
+          return;
+        }
+
+        setCurrentWorldsPath(worldsPath);
+
+        const entries = await ListDir(worldsPath);
+        if (generation !== worldsLoadGeneration.current) return;
+        if (!entries) {
+          setWorlds([]);
+          return;
+        }
+
+        const list: WorldInfo[] = [];
+        const failed: string[] = [];
+        await Promise.all(
+          entries.map(async (e) => {
+            if (!e.isDir) return;
+            try {
+              const name = await GetWorldLevelName(e.path);
+              const icon = await GetWorldIconDataUrl(e.path);
+              const size = await GetPathSize(e.path);
+              const time = await GetPathModTime(e.path);
+
+              list.push({
+                Path: e.path,
+                FolderName: name || e.name,
+                IconBase64: icon,
+                Size: size,
+                LastModified: time,
+              });
+            } catch (err) {
+              console.error("Error reading world info", e.path, err);
+              failed.push(e.name);
+            }
+          }),
+        );
+
+        if (generation === worldsLoadGeneration.current) {
+          setWorlds(list);
+          setFailedWorlds(failed);
+        }
+      } catch (err: any) {
+        if (generation !== worldsLoadGeneration.current) return;
+        console.error(err);
+        setLoadError(String(err));
+      } finally {
+        if (generation === worldsLoadGeneration.current) setLoading(false);
+      }
+    };
+
+    return fetchWorlds();
+  }, [selectedPlayer, roots]);
+
+  useEffect(() => {
+    setWorlds([]);
+    setCurrentWorldsPath("");
+    if (!playersLoading) void refreshAll();
+    return () => { worldsLoadGeneration.current++; };
+  }, [playersLoading, refreshAll]);
+
+  // A full reload walks every remaining save to calculate its size. Remove
+  // only confirmed deletions and discard any older in-flight listing.
+  const removeWorld = async (path: string) => {
+    const result = await DeleteWorld(currentVersionName || "", path);
+    if (result) throw new Error(result);
+    if (contentScopeRef.current !== contentScope) return;
+    worldsLoadGeneration.current++;
+    setLoading(false);
+    setWorlds((current) => current.filter((world) => world.Path !== path));
+  };
+
+  const handleDelete = async () => {
+    if (!activeWorld) return;
+    setDeletingOne(true);
+    try {
+      await removeWorld(activeWorld.Path);
+      toast(t("common.success"), { variant: "success", timeout: 2000 });
+      delOnClose();
+    } catch (e) {
+      toast(undefined, {
+        description: String(e),
+        variant: "danger",
+        timeout: 2000,
+      });
+      throw e;
+    } finally {
+      setDeletingOne(false);
+    }
+  };
+
+  const handleBatchDelete = async () => {
+    const targets = selection.getSelectedKeys();
+    if (!targets.length) return false;
+    setDeletingMany(true);
+    try {
+      return await deleteContentItems(
+        targets,
+        removeWorld,
+        selection.retainSelection,
+        () => {},
+        t,
+        () => contentScopeRef.current === contentScope,
+      );
+    } finally {
+      setDeletingMany(false);
+    }
+  };
+
+  const handleBackup = async (w: WorldInfo) => {
+    setBackingUp(w.Path);
+    try {
+      let dest = "";
+      try {
+        dest = await BackupWorldWithVersion(w.Path, currentVersionName || "");
+      } catch {
+        dest = await BackupWorld(w.Path);
+      }
+
+      if (dest) {
+        toast(t("contentpage.backup_success"), {
+          variant: "success",
+          timeout: 2000,
+        });
+      } else {
+        toast(undefined, {
+          description: t("contentpage.backup_failed"),
+          variant: "danger",
+          timeout: 2000,
+        });
+      }
+    } catch (e) {
+      toast(undefined, {
+        description: t("contentpage.backup_failed") + ": " + String(e),
+        variant: "danger",
+        timeout: 2000,
+      });
+    } finally {
+      setBackingUp("");
+    }
+  };
+
+  const openTransferTargetModal = useCallback(async () => {
+    if (transferring || selection.selectedCount === 0) return;
+
+    const sourceVersionName = currentVersionName || readCurrentVersionName();
+    if (!sourceVersionName) {
+      toast(t("launcherpage.currentVersion_none") as string, {
+        variant: "danger",
+        timeout: 2000,
+      });
+      return;
+    }
+    if (!selectedPlayer && roots.packageType !== "uwp") {
+      toast(t("contentpage.require_player_for_world_import") as string, {
+        variant: "danger",
+        timeout: 2000,
+      });
+      return;
+    }
+
+    try {
+      const list = await (ListVersionMetas as any)?.();
+      const metas = Array.isArray(list) ? list : [];
+      const targets: TransferTargetVersion[] = metas
+        .filter(
+          (m: any) =>
+            m &&
+            typeof m.name === "string" &&
+            m.name &&
+            isContentTransferTarget(roots, m) &&
+            m.name !== sourceVersionName,
+        )
+        .sort((a: any, b: any) => {
+          const byVersion = compareVersions(
+            String(b.gameVersion || "0"),
+            String(a.gameVersion || "0"),
+          );
+          if (byVersion !== 0) return byVersion;
+          return String(a.name || "").localeCompare(String(b.name || ""));
+        })
+        .map((m: any) => ({
+          name: String(m.name || ""),
+          gameVersion: String(m.gameVersion || ""),
+          type: String(m.type || ""),
+        }));
+
+      await Promise.all(
+        targets.map(async (target) => {
+          try {
+            const icon = await (GetVersionLogoDataUrl as any)?.(target.name);
+            if (icon) target.icon = icon;
+          } catch {}
+        }),
+      );
+
+      setTransferTargets(targets);
+      setSelectedTransferTargets(targets.length > 0 ? [targets[0].name] : []);
+      transferTargetOnOpen();
+    } catch (e) {
+      toast("Error", {
+        description: String(e),
+        variant: "danger",
+        timeout: 2000,
+      });
+    }
+  }, [
+    transferring,
+    selection.selectedCount,
+    currentVersionName,
+    selectedPlayer,
+    roots.packageType,
+    roots.isPreview,
+    roots.isIsolation,
+    t,
+    transferTargetOnOpen,
+  ]);
+
+  const transferSelectedWorldsToTargets = useCallback(async () => {
+    if (transferring) return;
+
+    const sourceVersionName = currentVersionName || readCurrentVersionName();
+    if (!sourceVersionName || (!selectedPlayer && roots.packageType !== "uwp")) {
+      toast(t("contentpage.require_player_for_world_import") as string, {
+        variant: "danger",
+        timeout: 2000,
+      });
+      return;
+    }
+
+    const selectedWorldPaths = selection.getSelectedKeys().filter(Boolean);
+    const targetNames = selectedTransferTargets.filter(Boolean);
+    if (selectedWorldPaths.length === 0 || targetNames.length === 0) return;
+
+    transferTargetOnClose();
+
+    const worldNameMap = new Map<string, string>(
+      worlds.map((w) => [
+        w.Path,
+        stripMcText(w.FolderName || getPathBaseName(w.Path) || w.Path),
+      ]),
+    );
+
+    const succFiles: string[] = [];
+    const errPairs: Array<{ name: string; err: string }> = [];
+
+    try {
+      setTransferring(true);
+      setCurrentTransferItem("");
+
+      for (const targetName of targetNames) {
+        const targetRoots = await GetContentRoots(targetName);
+        let targetPlayer = "";
+        if (targetRoots.packageType !== "uwp") {
+          const targetPlayers = (await listPlayers(targetRoots.usersRoot, true))
+            .filter((player) => player.toLowerCase() !== "shared");
+          targetPlayer = targetPlayers.includes(selectedPlayer) ? selectedPlayer : targetPlayers[0] || "";
+        }
+        for (const worldPath of selectedWorldPaths) {
+          const worldName =
+            worldNameMap.get(worldPath) ||
+            getPathBaseName(worldPath) ||
+            worldPath;
+          const itemLabel = `${worldName} -> ${targetName}`;
+          setCurrentTransferItem(itemLabel);
+
+          const err = await TransferWorldToVersion(
+            sourceVersionName,
+            selectedPlayer,
+            worldPath,
+            targetName,
+            targetPlayer,
+          );
+          if (err) {
+            errPairs.push({ name: itemLabel, err: String(err) });
+            continue;
+          }
+          succFiles.push(itemLabel);
+        }
+      }
+
+      if (succFiles.length > 0 || errPairs.length > 0) {
+        setTransferResultSuccess(succFiles);
+        setTransferResultFailed(errPairs);
+        transferResultOnOpen();
+      }
+      if (succFiles.length > 0) {
+        selection.clearSelection();
+      }
+    } catch (e) {
+      toast("Error", {
+        description: String(e),
+        variant: "danger",
+        timeout: 2000,
+      });
+    } finally {
+      setTransferring(false);
+      setCurrentTransferItem("");
+    }
+  }, [
+    transferring,
+    currentVersionName,
+    selectedPlayer,
+    roots.packageType,
+    t,
+    selection,
+    selectedTransferTargets,
+    transferTargetOnClose,
+    worlds,
+    transferResultOnOpen,
+  ]);
+
+  return (
+    <PageContainer ref={scrollRef} className={LAYOUT.LIST_PAGE.PAGE}>
+      <ResourcePageHeader
+        title={t("contentpage.worlds_list")}
+        count={sort.filtered.length}
+        actions={
+          <>
+            <ResourceSearchInput value={sort.query} onChange={sort.setQuery} />
+            <ResourceSortDropdown
+              sortKey={sort.sortKey}
+              sortAsc={sort.sortAsc}
+              onSortKeyChange={(k) => sort.setSort(k, sort.sortAsc)}
+              onSortAscChange={(asc) => sort.setSort(sort.sortKey, asc)}
+            />
+            <Button
+              onPress={() => {
+                if (currentWorldsPath) openDirectory(currentWorldsPath);
+              }}
+              isDisabled={!currentWorldsPath}
+              variant="secondary"
+              className={RESOURCE_ACTION_BUTTON_CLASS}
+            >
+              <FaFolderOpen />
+              {t("common.open")}
+            </Button>
+            <ResourceSelectModeButton
+              active={selection.isSelectMode}
+              onPress={selection.toggleSelectMode}
+            />
+            <ResourceRefreshButton
+              spinning={loading || playersLoading}
+              isDisabled={loading || playersLoading}
+              onPress={() => {
+                void refreshPackages({ markets: true });
+                void refreshPlayers();
+              }}
+            />
+          </>
+        }
+      />
+
+      <SelectionBar
+        hiddenSelectedCount={selection.hiddenSelectedCount}
+        selectedCount={selection.selectedCount}
+        totalCount={sort.filtered.length}
+        onSelectAll={selection.selectAll}
+        onDelete={delManyCfmOnOpen}
+        isSelectMode={selection.isSelectMode}
+        onTransfer={openTransferTargetModal}
+        isTransferDisabled={
+          (!selectedPlayer && roots.packageType !== "uwp") || selection.selectedCount === 0 || transferring
+        }
+      />
+
+      <div className={LAYOUT.LIST_PAGE.SCROLL}>
+      {(loadError || playerLoadError) && (
+        <ModalNotice role="alert" tone="danger">
+          <p>{t("audit.usability.content_load_failed")}</p>
+          <p className="mt-1 text-xs select-text">{playerLoadError || loadError}</p>
+          <Button className="mt-3" variant="secondary" size="sm" isDisabled={loading || playersLoading} onPress={() => {
+            void refreshPlayers();
+          }}>{t("common.retry")}</Button>
+        </ModalNotice>
+      )}
+      {failedWorlds.length > 0 && (
+        <ModalNotice role="alert" tone="warning">
+          <p>{t("audit.usability.worlds_partial", { count: failedWorlds.length })}</p>
+          <p className="mt-1 text-xs select-text">{failedWorlds.join("、")}</p>
+          <Button className="mt-3" variant="secondary" size="sm" isDisabled={loading || playersLoading} onPress={() => void refreshAll()}>{t("common.retry")}</Button>
+        </ModalNotice>
+      )}
+      {loading || playersLoading ? (
+        <div className="flex flex-col items-center justify-center py-20 gap-4">
+          <Spinner size="lg" />
+          <span className="text-muted dark:text-zinc-400">
+            {t("common.loading")}
+          </span>
+        </div>
+      ) : loadError || playerLoadError ? null : !selectedPlayer && roots.packageType !== "uwp" ? (
+        <div role="status" className="py-16 text-center text-muted">{t("audit.usability.choose_player")}</div>
+      ) : sort.filtered.length === 0 && failedWorlds.length === 0 ? (
+        <div className="flex flex-col items-center justify-center py-20 text-muted">
+          <FaBox className="text-6xl mb-4 opacity-20" />
+          <p>
+            {sort.query ? t("common.no_results") : t("contentpage.no_items")}
+          </p>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-3">
+            {sort.paginatedItems.map((w, idx) => (
+              <ContentResourceCard
+                key={`${w.Path}-${idx}`}
+                testId="world-card"
+                content={{
+                  kind: "world",
+                  path: w.Path,
+                  name: w.FolderName,
+                  icon: w.IconBase64 || DefaultWorldPreview,
+                }}
+                selectMode={selection.isSelectMode}
+                selected={!!selection.selected[w.Path]}
+                onToggleSelect={() => selection.toggleSelect(w.Path)}
+                extraStats={[
+                  { key: "size", icon: <FaHdd className="text-muted" />, value: formatBytes(w.Size), title: t("resource.size") },
+                  {
+                    key: "time",
+                    icon: <FaClock className="text-muted" />,
+                    value: new Date(w.LastModified * 1000).toLocaleString(getIntlLocale()),
+                    title: t("resource.modified"),
+                  },
+                ]}
+                actions={
+                  <div
+                    className={cn(
+                      "flex gap-2",
+                      !isMac && "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity",
+                    )}
+                  >
+                        <Tooltip>
+                          <Button
+                            isIconOnly
+                    aria-label={t("common.open")}
+                            size="sm"
+                            variant={"secondary"}
+                            onClick={(event) => event.stopPropagation()}
+                            onPress={() => {
+                              openDirectory(w.Path);
+                            }}
+                            className={cn(
+                              "rounded-full",
+                              "bg-surface-secondary hover:bg-surface-tertiary text-foreground dark:text-zinc-200",
+                            )}
+                          >
+                            <FaFolderOpen size={14} />
+                          </Button>
+                          <Tooltip.Content>{t("common.open")}</Tooltip.Content>
+                        </Tooltip>
+                        <Tooltip>
+                          <Button
+                            isIconOnly
+                    aria-label={t("common.backup")}
+                            size="sm"
+                            variant={"secondary"}
+                            isPending={backingUp === w.Path}
+                            onClick={(event) => event.stopPropagation()}
+                            onPress={() => {
+                              handleBackup(w);
+                            }}
+                            className={cn(
+                              "rounded-full",
+                              "bg-surface-secondary hover:bg-surface-tertiary text-foreground dark:text-zinc-200",
+                            )}
+                          >
+                            {({ isPending }) => (
+                              <>
+                                <Spinner
+                                  size="sm"
+                                  color="current"
+                                  className={isPending ? "" : "hidden"}
+                                />
+                                <FaArchive size={14} />
+                              </>
+                            )}
+                          </Button>
+                          <Tooltip.Content>
+                            {t("common.backup")}
+                          </Tooltip.Content>
+                        </Tooltip>
+                        <Tooltip>
+                          <Button
+                            isIconOnly
+                    aria-label={t("common.edit")}
+                            size="sm"
+                            variant={"secondary"}
+                            onClick={(event) => event.stopPropagation()}
+                            onPress={() => {
+                              navigate(routeTo.contentWorldEditor(w.Path));
+                            }}
+                            className={cn(
+                              "rounded-full",
+                              "bg-surface-secondary hover:bg-surface-tertiary text-foreground dark:text-zinc-200",
+                            )}
+                          >
+                            <FaEdit size={14} />
+                          </Button>
+                          <Tooltip.Content>{t("common.edit")}</Tooltip.Content>
+                        </Tooltip>
+                        <Tooltip>
+                          <Button
+                            isIconOnly
+                    aria-label={t("common.delete")}
+                            size="sm"
+                            variant={"danger-soft"}
+                            onClick={(event) => event.stopPropagation()}
+                            onPress={() => {
+                              setActiveWorld(w);
+                              delOnOpen();
+                            }}
+                            className={cn(
+                              "rounded-full",
+                              "bg-rose-50 hover:bg-rose-100 text-rose-500 dark:bg-rose-900/20 dark:hover:bg-rose-900/30",
+                            )}
+                          >
+                            <FaTrash size={14} />
+                          </Button>
+                          <Tooltip.Content>
+                            {t("common.delete")}
+                          </Tooltip.Content>
+                        </Tooltip>
+                  </div>
+                }
+              />
+            ))}
+          </div>
+        </div>
+      )}
+      </div>
+
+      {!(loading || playersLoading) &&
+        !(loadError || playerLoadError) &&
+        (selectedPlayer || roots.packageType === "uwp") &&
+        sort.totalPages > 1 && (
+          <div className={LAYOUT.LIST_PAGE.FOOTER}>
+            <PagePagination
+              size="sm"
+              pageCount={sort.totalPages}
+              currentPage={sort.currentPage}
+              onPageChange={sort.setCurrentPage}
+            />
+          </div>
+        )}
+
+      <UnifiedModal
+        isOpen={transferring}
+        type="primary"
+        title={t("contentpage.transfer_progress_title")}
+        icon={<FaExchangeAlt className="w-6 h-6" />}
+        isDismissable={false}
+        showConfirmButton={false}
+        showCancelButton={false}
+      >
+        <ModalProgress
+          label={t("contentpage.transfer_progress_title")}
+          description={<> {t("contentpage.transfer_progress_body")} </>}
+          currentItem={currentTransferItem}
+        />
+      </UnifiedModal>
+
+      <UnifiedModal
+        size="wide"
+        isOpen={transferTargetOpen}
+        onOpenChange={(open) => {
+          if (!open) transferTargetOnClose();
+        }}
+        type="primary"
+        title={t("contentpage.transfer_resources_title")}
+        confirmText={t("common.confirm")}
+        cancelText={t("common.cancel")}
+        showCancelButton
+        onConfirm={() => void transferSelectedWorldsToTargets()}
+        onCancel={() => transferTargetOnClose()}
+        confirmButtonProps={{
+          isDisabled:
+            selectedTransferTargets.length === 0 ||
+            selection.selectedCount === 0 ||
+            transferring,
+        }}
+      >
+        <div className="flex flex-col gap-4">
+          <ModalDescription>
+            {t("contentpage.transfer_resources_body_simple")}
+          </ModalDescription>
+
+          {transferTargets.length > 0 ? (
+            <Select
+              placeholder={t("contentpage.transfer_target_placeholder")}
+              value={Array.from(new Set(selectedTransferTargets))[0] ?? null}
+              onChange={(keys) => {
+                const selected = [keys].map(String);
+                setSelectedTransferTargets(selected);
+              }}
+            >
+              <Label>{t("mirror.target") || "Target Instance"}</Label>
+              <Select.Trigger className={COMPONENT_STYLES.select.trigger}>
+                <Select.Value />
+                <Select.Indicator />
+              </Select.Trigger>
+              <AdaptiveSelectPopover
+                className={COMPONENT_STYLES.select.popoverContent}
+              >
+                <ListBox
+                  items={transferTargets}
+                  className={COMPONENT_STYLES.select.listbox}
+                >
+                  {(item) => (
+                    <ListBox.Item
+                      key={item.name}
+                      id={item.name}
+                      textValue={item.name}
+                    >
+                      <Label>
+                        <div className="flex gap-2 items-center">
+                          <div className="w-8 h-8 rounded bg-surface-tertiary flex items-center justify-center overflow-hidden">
+                            <img
+                              src={
+                                item.icon ||
+                                DefaultAppIcon
+                              }
+                              alt="icon"
+                              className="w-full h-full object-cover"
+                              onError={(e) =>
+                                (e.currentTarget.style.display = "none")
+                              }
+                            />
+                          </div>
+                          <div className="flex flex-col">
+                            <span className="text-sm">{item.name}</span>
+                            <span className="text-xs text-muted">
+                              {item.gameVersion}
+                            </span>
+                          </div>
+                        </div>
+                      </Label>
+                      <ListBox.ItemIndicator />
+                    </ListBox.Item>
+                  )}
+                </ListBox>
+              </AdaptiveSelectPopover>
+            </Select>
+          ) : (
+            <div className="flex flex-col items-center justify-center py-8 text-muted dark:text-zinc-500">
+              <FaExchangeAlt className="text-4xl mb-3 opacity-20" />
+              <ModalDescription>{t("contentpage.transfer_no_targets")}</ModalDescription>
+            </div>
+          )}
+        </div>
+      </UnifiedModal>
+
+      <ImportResultModal
+        isOpen={transferResultOpen}
+        onOpenChange={transferResultOnOpenChange}
+        results={{
+          success: transferResultSuccess,
+          failed: transferResultFailed,
+        }}
+        onConfirm={() => {
+          setTransferResultSuccess([]);
+          setTransferResultFailed([]);
+        }}
+      />
+
+      <DeleteConfirmModal
+        isOpen={delOpen}
+        onOpenChange={delOnOpenChange}
+        title={t("common.confirm_delete")}
+        description={t("contentpage.delete_world_confirm", {
+          name: activeWorld?.FolderName || "",
+        })}
+        itemName={activeWorld?.FolderName}
+        isPending={deletingOne}
+        onConfirm={handleDelete}
+      />
+
+      <DeleteConfirmModal
+        isOpen={delManyCfmOpen}
+        onOpenChange={delManyCfmOnOpenChange}
+        title={t("common.confirm_delete")}
+        scopeLabel={t("contentpage.delete_scope", { instance: currentVersionName, player: selectedPlayer || t("contentpage.select_player") })}
+        itemNames={worlds.filter((item) => selection.selected[item.Path]).map((item) => item.FolderName)}
+        confirmDisabled={selection.selectedCount === 0}
+        description={t("contentpage.delete_selected_confirm", {
+          count: selection.selectedCount,
+        })}
+        isPending={deletingMany}
+        onConfirm={handleBatchDelete}
+      />
+    </PageContainer>
+  );
+}
